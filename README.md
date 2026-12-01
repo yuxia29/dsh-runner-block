@@ -4,18 +4,25 @@ DeepSeek Harness Desktop `0.2.2-rc.5` 插件。点击输入区的模型按钮，
 
 ## 安装
 
-在 DSH 打开「插件」→「添加插件」，粘贴以下地址，点「安装」→「立即启用」。
+在 DSH 打开「插件」→「添加插件」，粘贴下方的安装包地址，点「安装」→「立即启用」。
 
 ```text
-git+https://github.com/yuxia29/dsh-runner-block.git#v1.1.0
+https://github.com/yuxia29/dsh-runner-block/releases/download/v1.2.0/dsh-huakuai-1.2.0.tgz
 ```
 
-从 `v1.0.0` 或同名本地测试版升级时，先在 DSH 插件管理器移除旧版，再添加上面的 GitHub 版本。也可以在 [GitHub Release](https://github.com/yuxia29/dsh-runner-block/releases/tag/v1.1.0) 下载 `.tgz`，将其绝对路径填入「添加插件」。 [DSH rc.5 安装说明](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/client/ui-plugin-manager/README.md#installing-a-bundle)
+也可以在同一输入框粘贴下方的 Git 标签地址。
+
+```text
+git+https://github.com/yuxia29/dsh-runner-block.git#v1.2.0
+```
+
+如果 DSH 提示已安装同名插件，在插件管理器中移除旧版，再添加新版本。已下载安装包时，也可以填入本地 `.tgz` 的绝对路径。 [v1.2.0 发布页](https://github.com/yuxia29/dsh-runner-block/releases/tag/v1.2.0) · [DSH rc.5 安装说明](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/client/ui-plugin-manager/README.md#installing-a-bundle)
 
 ## 操作
 
-- DeepSeek 模型提供 `Off`、`Low`、`High`、`Max` 四个节点，当前档位显示在滑轨上方。可点击节点或拖动，松手吸附到最近档位。其他模型沿用 DSH 提供的档位。
-- 点击或拖动使滑钮到达 `Max` 节点时，粒子会爆发一次，并显示三秒蓝紫流动渐变的「消耗额度更快」。重新打开已选 `Max` 的面板只显示常驻粒子流。
+- 滑轨沿用 DSH 为当前模型提供的档位。点击节点或拖动即可调节，松手吸附到最近档位。中央标题显示当前档位，`Low` 和 `High` 在浅色主题下为蓝色，在深色主题下为浅蓝色。
+- 可调模型的最高档均使用蓝紫流动光带。例如，四档模型在 `Max` 显示光带，三档模型在最右端的 `High` 或自定义最高档显示光带。
+- 点击或拖动使滑钮实际到达最高节点时，粒子爆发，并显示三秒「消耗额度更快」。按住往返拖动，每次离开再抵达都会重播并重新计时。重新打开已选最高档的面板时只显示常驻粒子流。
 - 点击模型名称进入选择界面。模型按账号、API、第三方提供商和自定义 API 分组，保留 DSH 提供的显示名称。来源分类缺失时仍按提供商名称展示可用模型。
 - 左侧闪电切换本会话的智能体团队。右上角回转箭头切回原生样式，原生菜单中的「启用推理滑块」可再切回来。两个按钮的悬停提示显示在各自上方。
 

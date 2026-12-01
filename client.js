@@ -209,6 +209,8 @@ window.__ModuleLoader__.load({
         font-weight:650;
       }
       .dsh-hk-meta {grid-area:1/2;min-width:0;text-align:center}
+      .dsh-hk-head:is([data-effort="low"],[data-effort="high"]) .dsh-hk-value {color:#2563c5}
+      [data-ds-dark-theme] .dsh-hk-head:is([data-effort="low"],[data-effort="high"]) .dsh-hk-value {color:#87a8ff}
       .dsh-hk-head[data-effort="max"] .dsh-hk-value {color:var(--hk-max-text)}
       .dsh-hk-max-notice {
         --hk-notice-blue:#2549cc;
@@ -642,8 +644,8 @@ window.__ModuleLoader__.load({
       const signature = JSON.stringify([model.provider, model.model, model.ids, model.effort]);
       const last = model.ids.length - 1;
       const denominator = Math.max(1, last);
-      const maxIndex = model.ids.indexOf('max');
-      const maxPosition = maxIndex / denominator;
+      const highIndex = model.ids.indexOf('high');
+      const highStop = highIndex === last ? -1 : highIndex;
       const pending = state.pending?.provider === model.provider && state.pending?.model === model.model;
       const pendingEffort = pending ? state.pending.reasoningEffort ?? model.defaultEffort : model.effort;
       const savedIndex = Math.max(0, model.ids.indexOf(pendingEffort));
@@ -653,7 +655,7 @@ window.__ModuleLoader__.load({
       const effort = model.ids[index];
       const name = model.entries.get(effort);
       const blocked = locked || state.pending != null;
-      const noticeShowing = maxCue !== null && effort === 'max';
+      const noticeShowing = maxCue !== null && index === last;
 
       function cancelGesture() {
         const active = gesture.current;
@@ -680,21 +682,20 @@ window.__ModuleLoader__.load({
 
       function showMaxAtArrival() {
         const element = rail.current;
-        if (!pendingMax.current || !element || effort !== 'max' || position !== maxPosition) return;
+        if (!pendingMax.current || !element || position !== 1) return;
         const progress = Number.parseFloat(window.getComputedStyle(element).getPropertyValue(progressProperty));
-        if (!Number.isFinite(progress) || Math.abs(progress - maxPosition) > 0.000001 ||
+        if (!Number.isFinite(progress) || Math.abs(progress - 1) > 0.000001 ||
             element.getAnimations().some(animation => animation.transitionProperty === progressProperty &&
               (animation.pending || animation.playState === 'running'))) return;
         pendingMax.current = false;
-        if (dragging && gesture.current) gesture.current.reachedMax = true;
         setMaxCue(++cueSequence.current);
       }
 
       useLayoutEffect(showMaxAtArrival, [position, effort, dragging]);
 
       useEffect(() => {
-        if (effort !== 'max') setMaxCue(null);
-      }, [effort]);
+        if (index !== last) setMaxCue(null);
+      }, [index, last]);
       useEffect(() => {
         if (maxCue === null) return;
         const timeout = setTimeout(() => setMaxCue(null), 3000);
@@ -708,7 +709,7 @@ window.__ModuleLoader__.load({
         if (current.pending || !latest || latest.provider !== model.provider || latest.model !== model.model ||
             latest.effort !== model.effort || !latest.entries.has(model.ids[nextIndex])) return;
         const next = model.ids[nextIndex];
-        pendingMax.current = next === 'max' && cueAtMax && (!fromNode || latest.effort !== next);
+        pendingMax.current = nextIndex === last && cueAtMax && (!fromNode || latest.effort !== next);
         if (latest.effort === next) return;
         setNodeTravel(fromNode);
         saving.current = true;
@@ -752,7 +753,7 @@ window.__ModuleLoader__.load({
         try { event.currentTarget.setPointerCapture(event.pointerId); } catch { return; }
         gesture.current = {
           id: event.pointerId, type: event.pointerType, target: event.currentTarget, signature, startX: event.clientX,
-          position, node: point.node, dragging: false, reachedMax: false,
+          position, node: point.node, dragging: false,
         };
         pendingMax.current = false;
         setHoveredNode(null);
@@ -774,10 +775,8 @@ window.__ModuleLoader__.load({
           input.current?.focus({ preventScroll: true });
         }
         const { position: nextPosition } = point;
-        if (nextPosition !== maxPosition) {
-          pendingMax.current = false;
-        } else if (!active.reachedMax && active.position !== maxPosition) {
-          pendingMax.current = true;
+        if (active.position !== nextPosition) {
+          pendingMax.current = nextPosition === 1;
         }
         active.position = nextPosition;
         setDraft({ signature, position: nextPosition });
@@ -802,7 +801,7 @@ window.__ModuleLoader__.load({
           }
           return;
         }
-        const cueAtMax = !active.reachedMax && (active.position !== maxPosition || pendingMax.current);
+        const cueAtMax = active.position !== 1 || pendingMax.current;
         pendingMax.current = false;
         void commit(nearest, false, cueAtMax);
       }
@@ -821,7 +820,7 @@ window.__ModuleLoader__.load({
             h('button', {
               type: 'button', className: 'dsh-hk-model-name', 'data-dsh-hk-model': '',
               title: modelName, 'aria-label': `切换模型，当前 ${modelName}`, onClick: showModels,
-            }, noticeShowing ? h('span', { className: 'dsh-hk-max-notice', 'aria-hidden': true }, maxNotice) : `${modelName} ›`),
+            }, noticeShowing ? h('span', { key: maxCue, className: 'dsh-hk-max-notice', 'aria-hidden': true }, maxNotice) : `${modelName} ›`),
             h('span', { className: 'dsh-hk-announcement', role: 'status' }, noticeShowing ? maxNotice : ''),
           ),
           h(NativeStyleButton, { onClick: showNative }),
@@ -834,8 +833,8 @@ window.__ModuleLoader__.load({
           style: {
             [progressProperty]: position,
             '--hk-steps': denominator,
-            '--hk-high-stop': model.ids.indexOf('high'),
-            '--hk-max-stop': maxIndex,
+            '--hk-high-stop': highStop,
+            '--hk-max-stop': last,
           },
           onPointerDown: start, onPointerMove: move,
           onPointerLeave: () => setHoveredNode(null),
@@ -851,9 +850,8 @@ window.__ModuleLoader__.load({
               style: { '--hk-stop': stop / denominator },
             })),
             h('span', { className: 'dsh-hk-fill' },
-              ...['high', 'max'].map(level => h('span', { key: level, 'data-layer': level },
-                model.ids.includes(level) && h(Stars, { level }),
-              )),
+              h('span', { 'data-layer': 'high' }, highStop >= 0 && h(Stars, { level: 'high' })),
+              h('span', { 'data-layer': 'max' }, last > 0 && h(Stars, { level: 'max' })),
             ),
           ),
           noticeShowing && h('span', { key: maxCue, className: 'dsh-hk-burst', 'aria-hidden': true },
