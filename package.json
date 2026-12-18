@@ -1,17 +1,14 @@
 {
   "name": "dsh-huakuai",
-  "version": "1.2.0",
-  "description": "DeepSeek Harness 的推理档位滑块、模型选择和智能体团队开关",
+  "version": "1.4.3",
+  "description": "DeepSeek Harness 推理滑块，支持持续执行、按需续期、压缩恢复和可中断等待",
   "license": "MIT",
+  "keywords": ["dsh-plugin", "deepseek-harness"],
+  "private": true,
   "type": "module",
   "engines": {
-    "dsh": "0.2.2-rc.5"
+    "dsh": "0.2.2-rc.5 || 0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/yuxia29/dsh-runner-block.git"
-  },
-  "keywords": ["dsh-plugin", "deepseek-harness"],
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

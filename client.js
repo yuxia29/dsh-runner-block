@@ -1,10 +1,12 @@
 window.__ModuleLoader__.load({
   id: 'dsh-huakuai',
   factory(require) {
-    const { createElement: h, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } = require('react');
+    const { createElement: h, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } = require('react');
     const { createPortal } = require('react-dom');
     const slot = 'conversation.input.model';
     const optionsSlot = 'conversation.input.model.options';
+    const paneSlot = 'conversation.input.model.pane';
+    const teamModule = '@deepseek-ai/dsh-client-ui-agent-team';
     const caption = new Map([['off', 'Off'], ['low', 'Low'], ['high', 'High'], ['max', 'Max']]);
     const effortOrder = [...caption.keys()];
     const nativeProviders = new Map([
@@ -15,6 +17,8 @@ window.__ModuleLoader__.load({
     const thumbSize = 31;
     const progressProperty = '--dsh-hk-progress';
     const maxNotice = '消耗额度更快';
+    const persistent = Symbol('持续');
+    const modeHint = '持续模式 · 默认预算 24 小时，满 12 小时后按需续期，可能增加额度消耗。选择普通档可关闭。';
 
     function isTrusted(event) {
       return event.nativeEvent?.isTrusted === true;
@@ -36,13 +40,15 @@ window.__ModuleLoader__.load({
         --hk-panel:var(--dsw-alias-bg-layer-2,#f7f9fe);
         --hk-edge:var(--dsw-alias-border-l2,#d9e0ef);
         --hk-focus:var(--dsw-focus-ring-color,#5382df);
-        --hk-max-text:#7b3ecf;
+        --hk-max-text:#8848ec;
+        --hk-persist:#572b9f;
+        --hk-bolt:#066bcc;
         box-sizing:border-box;
         min-width:0;
         color:var(--hk-fg);
         font:inherit;
       }
-      [data-ds-dark-theme] .dsh-hk {--hk-max-text:#c6a3ff}
+      [data-ds-dark-theme] .dsh-hk {--hk-max-text:#c6a3ff;--hk-persist:#c7a5ff;--hk-bolt:#6daeff}
       .dsh-hk * {box-sizing:border-box}
       .dsh-hk,.dsh-hk *,.dsh-hk *::before,.dsh-hk *::after {corner-shape:round}
       .dsh-hk-seat {position:relative;min-width:0}
@@ -97,6 +103,23 @@ window.__ModuleLoader__.load({
         white-space:nowrap;
       }
       .dsh-hk-trigger-effort {display:var(--dsh-composer-model-text-display,inline);font-size:12px}
+      .dsh-hk .dsh-hk-trigger[data-persistent] {
+        border-radius:999px;
+        color:var(--hk-fg);
+        padding:0 9px;
+      }
+      .dsh-hk-trigger[data-persistent] .dsh-hk-trigger-effort {
+        color:var(--hk-persist);font-size:13px;flex:none;white-space:nowrap;
+      }
+      .dsh-hk-trigger[data-persistent] .dsh-hk-trigger-effort,
+      .dsh-hk-trigger[data-persistent] .dsh-hk-trigger-quick {
+        animation:dsh-hk-reveal .22s ease-out;
+      }
+      @keyframes dsh-hk-reveal {
+        from {opacity:.4;filter:blur(2px)}
+        to {opacity:1;filter:blur(0)}
+      }
+      .dsh-hk-trigger-quick {display:block;width:15px;height:15px;fill:currentColor;flex:none}
       .dsh-hk-compact {display:var(--dsh-composer-model-icon-display,none)}
       .dsh-hk-expand,.dsh-hk-check {
         display:block;
@@ -191,7 +214,7 @@ window.__ModuleLoader__.load({
       .dsh-hk button:hover:not(:disabled) {
         background:var(--dsw-alias-interactive-bg-hover,#869ac426);
       }
-      .dsh-hk button:focus-visible,.dsh-hk-rail:has(input:focus-visible) {
+      .dsh-hk button:focus-visible {
         outline:2px solid var(--hk-focus);
         outline-offset:1px;
       }
@@ -204,6 +227,7 @@ window.__ModuleLoader__.load({
       }
       .dsh-hk-value {
         display:block;
+        background-position:100% 50%;
         font-size:19px;
         line-height:23px;
         font-weight:650;
@@ -212,6 +236,21 @@ window.__ModuleLoader__.load({
       .dsh-hk-head:is([data-effort="low"],[data-effort="high"]) .dsh-hk-value {color:#2563c5}
       [data-ds-dark-theme] .dsh-hk-head:is([data-effort="low"],[data-effort="high"]) .dsh-hk-value {color:#87a8ff}
       .dsh-hk-head[data-effort="max"] .dsh-hk-value {color:var(--hk-max-text)}
+      .dsh-hk-head[data-effort="persistent"] .dsh-hk-value {
+        width:fit-content;margin-inline:auto;font-size:17px;font-weight:550;
+        background:linear-gradient(90deg,var(--hk-persist) 45%,#97939d 55%) 0 50% / 225% 100%;
+        background-clip:text;color:transparent;
+        transition:background-position .38s ease-in-out;
+      }
+      .dsh-hk-popup[data-continuous] {border-radius:19px;padding:14px 15px 11px}
+      .dsh-hk-popup[data-continuous] .dsh-hk-team {margin-left:-7px;margin-top:-3px}
+      .dsh-hk-popup[data-continuous] .dsh-hk-native {margin-right:-5px;margin-top:-3px}
+      .dsh-hk-popup[data-continuous] .dsh-hk-model-name {font-size:13px;line-height:18px}
+      .dsh-hk-popup[data-continuous] .dsh-hk-native-icon {width:19px;height:19px;stroke-width:1.15}
+      .dsh-hk-popup[data-continuous] .dsh-hk-bolt[aria-checked=true] {color:var(--hk-bolt);transition:color .18s}
+      .dsh-hk-popup[data-continuous] [data-effort="max"] .dsh-hk-bolt[aria-checked=true] {color:var(--hk-max-text)}
+      .dsh-hk-popup[data-continuous] [data-effort="persistent"] .dsh-hk-bolt[aria-checked=true] {color:var(--hk-persist)}
+      .dsh-hk-popup[data-continuous] .dsh-hk-bolt svg {width:18px;height:18px}
       .dsh-hk-max-notice {
         --hk-notice-blue:#2549cc;
         --hk-notice-purple:#7342d7;
@@ -285,20 +324,20 @@ window.__ModuleLoader__.load({
       .dsh-hk-tip-anchor:hover .dsh-hk-tip,.dsh-hk-tip-anchor:has(button:focus-visible) .dsh-hk-tip {display:block}
       .dsh-hk-rail {
         position:relative;
+        container-type:inline-size;
         height:39px;
         margin-top:7px;
         border-radius:20px;
         cursor:grab;
         touch-action:none;
-        --hk-thumb-size:${thumbSize}px;
         --hk-thumb-x:calc(11px + (100% - 22px) * var(--dsh-hk-progress));
         --hk-step:calc(var(--dsh-hk-progress) * var(--hk-steps));
+        --hk-persistent-mix:clamp(0,calc((var(--hk-step) - var(--hk-max-stop) - .62) / .38),1);
+        --hk-thumb-size:${thumbSize}px;
         --hk-high-mix:clamp(0,min(
           calc(var(--hk-step) - var(--hk-high-stop) + 1),
           calc(var(--hk-high-stop) - var(--hk-step) + 1)),1);
-        --hk-max-mix:clamp(0,min(
-          calc(var(--hk-step) - var(--hk-max-stop) + 1),
-          calc(var(--hk-max-stop) - var(--hk-step) + 1)),1);
+        --hk-max-mix:clamp(0,calc(var(--hk-step) - var(--hk-max-stop) + 1),1);
         transition:--dsh-hk-progress 100ms ease-out;
       }
       .dsh-hk-rail::before {
@@ -308,11 +347,20 @@ window.__ModuleLoader__.load({
       }
       .dsh-hk-lane {
         position:absolute;
-        inset:5px 0;
+        inset:6px 0;
         isolation:isolate;
         overflow:hidden;
         border-radius:999px;
+      }
+      .dsh-hk-lane::before {
+        content:"";
+        position:absolute;
+        inset:0;
+        border-radius:inherit;
         background:var(--hk-edge);
+      }
+      .dsh-hk-rail[data-with-dock] .dsh-hk-lane::before {
+        right:calc((100% - 22px) / var(--hk-steps) - 2.5px);
       }
       .dsh-hk-fill {
         position:absolute;
@@ -320,18 +368,57 @@ window.__ModuleLoader__.load({
         z-index:1;
         width:var(--hk-thumb-x);
         overflow:hidden;
-        background:#367ed8;
+        background:#008aff;
         opacity:clamp(0,calc(var(--dsh-hk-progress) * 60),1);
       }
       .dsh-hk-fill [data-layer] {position:absolute;inset:0}
       .dsh-hk-fill [data-layer="high"] {
         opacity:var(--hk-high-mix);
-        background:linear-gradient(96deg,#2876c9 0%,#4487dd 62%,#5b60be 100%);
+        background:linear-gradient(96deg,#008aff,#0889ff 72%,#0584ff);
       }
       .dsh-hk-fill [data-layer="max"] {
         opacity:var(--hk-max-mix);
-        background:radial-gradient(ellipse at 55% 35%,#e3acfa9c,transparent 58%),
-          linear-gradient(100deg,#2549cc 0%,#544cdf 29%,#aa6de7 59%,#7446df 81%,#5846d5 100%);
+        background:radial-gradient(ellipse 45% 180% at 55% 12%,#d6a7ff6e,transparent 90%),
+          linear-gradient(103deg,#183fc9,#514eea 32%,#ab72ff 58%,#8e52ff 80%,#7145ef);
+      }
+      .dsh-hk-fill [data-layer="persistent"] {
+        opacity:var(--hk-persistent-mix);
+        background:
+          radial-gradient(ellipse 39% 170% at 75% 100%,#210942a0,transparent 86%),
+          linear-gradient(107deg,#30195c,#432875 39%,#45266e 70%,#492978);
+      }
+      .dsh-hk-fill [data-layer="persistent"]::before {
+        content:"";position:absolute;inset:-58% 0;
+        background:radial-gradient(ellipse 37% 85% at 50% 55%,#c091f179,transparent);
+        animation:dsh-hk-glow 4.7s infinite alternate ease-in-out;
+      }
+      @keyframes dsh-hk-glow {
+        from {transform:translate(-36%,22%)}
+        to {transform:translate(34%,-15%)}
+      }
+      .dsh-hk-fill [data-layer="persistent"] .dsh-hk-star {color:#fff5ff}
+      .dsh-hk-rail[data-fused] .dsh-hk-fill [data-layer="persistent"]::after,
+      .dsh-hk-rail[data-split] .dsh-hk-fill [data-layer="max"]::before {
+        content:"";position:absolute;inset:0;
+        background:linear-gradient(106deg,transparent 31%,#b885ff3d 42%,#fff3ff83 50%,#ead1ff29 57%,transparent 72%);
+        animation:dsh-hk-wave .36s ease-out both;
+      }
+      @keyframes dsh-hk-wave {
+        from {transform:translateX(68%);opacity:.9}
+        to {transform:translateX(-75%);opacity:0}
+      }
+      .dsh-hk-infinity {
+        position:absolute;left:calc(100% - var(--hk-diameter) * .275);top:calc(50% - 7px);
+        width:calc(var(--hk-diameter) * .55);height:14px;fill:none;stroke:currentColor;stroke-width:1.55;
+        stroke-linecap:round;stroke-linejoin:round;pointer-events:none;
+        color:color-mix(in srgb,var(--hk-muted) 80%,var(--hk-panel));
+      }
+      .dsh-hk-infinity path:last-child {
+        stroke:var(--hk-persist);stroke-dasharray:1 1;stroke-dashoffset:1;opacity:0;
+        transition:stroke-dashoffset .22s ease-out,opacity .08s .14s;
+      }
+      .dsh-hk-rail[data-effort="persistent"] .dsh-hk-infinity path:last-child {
+        stroke-dashoffset:0;opacity:1;transition:stroke-dashoffset .38s ease-in-out,opacity .04s;
       }
       .dsh-hk-stars {
         position:absolute;
@@ -356,17 +443,32 @@ window.__ModuleLoader__.load({
         corner-shape:round;
         background:currentColor;
       }
-      .dsh-hk-fill [data-layer="max"] .dsh-hk-star::before {box-shadow:0 0 4px currentColor}
+      .dsh-hk-fill [data-layer="high"] .dsh-hk-stars {opacity:.42}
+      .dsh-hk-fill [data-layer="max"] .dsh-hk-star:nth-child(2n)::before {
+        box-shadow:var(--hk-pair) var(--hk-lift) 0 -.2px #ffffffa6;
+      }
+      .dsh-hk-fill [data-layer="persistent"] .dsh-hk-star:nth-child(3n+1) {animation-direction:reverse}
+      .dsh-hk-rail[data-fused] [data-layer="persistent"] .dsh-hk-stars {
+        animation:dsh-hk-scatter .46s cubic-bezier(.15,.7,.25,1);
+      }
+      @keyframes dsh-hk-scatter {
+        from {transform:scaleY(.2);opacity:.54}
+        65% {transform:scaleY(1.16)}
+        to {transform:scaleY(1);opacity:1}
+      }
       .dsh-hk-fill [data-layer="max"]::after {
         content:"";
         position:absolute;
         inset:0;
-        background:linear-gradient(106deg,transparent 30%,#e9deff50 51%,transparent 72%);
-        animation:dsh-hk-sheen 3.6s infinite alternate ease-in-out;
+        background:linear-gradient(110deg,transparent 12%,#c4baff50 50%,transparent 88%);
+        animation:dsh-hk-sheen 2.9s infinite alternate ease-in-out;
       }
       @keyframes dsh-hk-drift {
-        from {transform:translateX(-7px)}
-        to {transform:translateX(calc(100% + 7px))}
+        from {transform:translateX(calc(100% + 7px))}
+        25% {transform:translate(calc(75% + 3.5px),var(--hk-lift));opacity:calc(var(--hk-opacity) * .57)}
+        50% {transform:translate(calc(50% - 3px),0);opacity:var(--hk-opacity)}
+        75% {transform:translate(calc(25% - 3.5px),calc(-1 * var(--hk-lift)));opacity:calc(var(--hk-opacity) * .72)}
+        to {transform:translateX(-7px)}
       }
       @keyframes dsh-hk-sheen {from {transform:translateX(-65%)} to {transform:translateX(65%)}}
       .dsh-hk-burst {
@@ -403,28 +505,60 @@ window.__ModuleLoader__.load({
       }
       .dsh-hk-tick[data-hovered] {transform:translateX(-50%) scale(1.8);opacity:1}
       .dsh-hk-thumb {
+        --hk-diameter:var(--hk-thumb-size);
+        --hk-surface:var(--dsw-alias-bg-layer-2,#fff);
+        --hk-rim:var(--dsw-alias-border-l2,#dddbe1);
         position:absolute;
-        top:calc((100% - var(--hk-thumb-size)) / 2);
         left:var(--hk-thumb-x);
-        width:var(--hk-thumb-size);
-        height:var(--hk-thumb-size);
-        transform:translateX(-50%);
-        border:1px solid #98a9c3;
-        border-radius:50%;
-        background:#f9fbff;
-        color:#5a7195;
-        box-shadow:0 2px 6px #111d3e43;
+        right:11px;
+        top:0;bottom:0;margin-block:auto;z-index:1;
+        height:var(--hk-diameter);
+        pointer-events:none;
+        transition:height .15s ease-out;
       }
-      .dsh-hk-thumb::after {
-        content:"";
-        position:absolute;
-        inset:4px;
-        border:1px solid #b4c0eb45;
-        border-radius:50%;
+      .dsh-hk-rail[data-with-dock] .dsh-hk-thumb {
+        --hk-diameter:clamp(14px,calc((100cqw - 22px) * .76 / var(--hk-steps)),var(--hk-thumb-size));
+      }
+      .dsh-hk-rail:is([data-thumb-hover],[data-drag]) .dsh-hk-thumb {
+        height:calc(var(--hk-diameter) * 1.15);
+      }
+      .dsh-hk-thumb::before,.dsh-hk-rail[data-with-dock] .dsh-hk-thumb::after {
+        content:"";position:absolute;left:0;top:50%;
+        transform:translate(-50%,-50%);height:100%;aspect-ratio:1;
+        box-sizing:border-box;border:.7px solid var(--hk-rim);border-radius:50%;
+        background:var(--hk-surface);box-shadow:0 1px 3px #1c0d3217;
+      }
+      .dsh-hk-rail[data-with-dock] .dsh-hk-thumb::after {
+        left:100%;height:var(--hk-diameter);z-index:-1;
+        background:var(--dsw-alias-bg-layer-2,#fff);
+        border-color:var(--dsw-alias-border-l2,#dddbe1);
+      }
+      .dsh-hk-thumb:has(.dsh-hk-skin[d])::before,
+      .dsh-hk-rail[data-with-dock] .dsh-hk-thumb:has(.dsh-hk-skin[d])::after {display:none}
+      .dsh-hk-glass {
+        position:absolute;left:100%;top:50%;
+        width:1px;height:1px;overflow:visible;transform-origin:0 0;
+        fill:var(--hk-surface);stroke:var(--hk-rim);stroke-width:.7;
+        filter:drop-shadow(0 1px 1.55px #1c0d3219);
+      }
+      .dsh-hk-rail[data-fused] .dsh-hk-glass {
+        animation:dsh-hk-pop .26s ease-out;
+      }
+      @keyframes dsh-hk-pop {
+        0%,100% {transform:scale(1)}
+        29% {transform:scale(1.24)}
+        66% {transform:scale(.97)}
+      }
+      .dsh-hk-rail:not([data-pointer-focus]):has(.dsh-hk-range:focus-visible) .dsh-hk-thumb {
+        --hk-surface:color-mix(in srgb,var(--hk-focus) 16%,var(--hk-panel));
+        --hk-rim:var(--hk-focus);
       }
       .dsh-hk-rail[data-tap] {
         transition-duration:205ms;
         transition-timing-function:cubic-bezier(.22,.72,.28,1);
+      }
+      .dsh-hk-rail[data-with-dock]:is([data-effort="persistent"],:has(.dsh-hk-skin[d])) {
+        transition-timing-function:cubic-bezier(.37,.06,.29,1);
       }
       .dsh-hk-rail[data-drag] {transition:none}
       .dsh-hk-range {
@@ -450,12 +584,19 @@ window.__ModuleLoader__.load({
       }
       @media (prefers-reduced-motion:reduce) {
         .dsh-hk-star,.dsh-hk-burst,.dsh-hk-fill [data-layer]::after {display:none;animation:none!important}
-        .dsh-hk-rail,.dsh-hk-tick {transition:none!important}
-        .dsh-hk-max-notice {animation:none}
+        .dsh-hk-rail,.dsh-hk-tick,.dsh-hk-thumb,.dsh-hk-infinity path,.dsh-hk-bolt,.dsh-hk-value {transition:none!important}
+        .dsh-hk .dsh-hk-max-notice,.dsh-hk .dsh-hk-glass,
+        .dsh-hk .dsh-hk-stars,.dsh-hk .dsh-hk-trigger-effort,.dsh-hk .dsh-hk-trigger-quick,
+        .dsh-hk .dsh-hk-fill [data-layer]::before {animation:none!important}
+        .dsh-hk-rail[data-split] .dsh-hk-fill [data-layer="max"]::before {display:none}
       }
       @media (forced-colors:active) {
-        .dsh-hk-lane {outline:1px solid CanvasText;outline-offset:-1px}
-        .dsh-hk-thumb {border-color:CanvasText}
+        .dsh-hk-infinity {color:CanvasText}
+        .dsh-hk-infinity path:last-child {stroke:Highlight}
+        .dsh-hk-lane::before {outline:1px solid CanvasText;outline-offset:-1px}
+        .dsh-hk .dsh-hk-glass {fill:Canvas;stroke:CanvasText;filter:none;forced-color-adjust:none}
+        .dsh-hk-rail:has(.dsh-hk-range:focus-visible) .dsh-hk-glass {stroke:Highlight;stroke-width:2}
+        .dsh-hk-head[data-effort="persistent"] .dsh-hk-value {background:none;color:CanvasText}
         .dsh-hk-tick {background:CanvasText;forced-color-adjust:none}
         .dsh-hk-max-notice {color:CanvasText;background:none}
       }
@@ -520,7 +661,7 @@ window.__ModuleLoader__.load({
       };
     }
 
-    function getModel(state) {
+    function getModel(state, mode = null) {
       const current = state.current;
       if (!current) return null;
       const model = state.groups.find(group => group.id === current.provider)
@@ -540,12 +681,20 @@ window.__ModuleLoader__.load({
       }
       const effort = current.reasoningEffort ?? reasoning.defaultEffort;
       if (!entries.has(effort)) return null;
+      const maximum = ids.at(-1);
+      // The extra stop is local UI state, never a provider reasoningEffort.
+      if (mode !== null && ids.length > 1 && maximum !== undefined && maximum !== 'off') {
+        ids.push(persistent);
+        entries.set(persistent, '持续');
+      }
       return {
         provider: current.provider,
         model: current.model,
         ids,
         entries,
-        effort,
+        effort: mode && entries.has(persistent) ? persistent : effort,
+        maximum,
+        nativeEffort: effort,
         defaultEffort: reasoning.defaultEffort,
       };
     }
@@ -593,24 +742,99 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function Stars({ level }) {
-      const count = level === 'max' ? 14 : 7;
+    function createStars(count, baseDuration, galaxy = false) {
       return h('span', { className: 'dsh-hk-stars', 'aria-hidden': true },
         ...Array.from({ length: count }, (_, index) => {
-          const duration = (level === 'max' ? 3.1 : 8.4) + (index % 4) * 0.44;
+          const duration = baseDuration * (1 + .29 * Math.sin(4.13 * index + .9));
+          const phase = (index + .65 * Math.sin(index * 7.9) + .5) / count;
           return h('i', {
             key: index, className: 'dsh-hk-star',
             style: {
-              '--hk-y': `${12 + (index * 31) % 72}%`,
-              '--hk-size': `${index % 5 === 0 ? 3 : 2}px`,
-              '--hk-opacity': 0.38 + (index % 4) * 0.15,
+              '--hk-y': `${46 + 36 * Math.sin(index * 8.52 + .63)}%`,
+              '--hk-size': `${galaxy ? [1.8, 2.6, 2.2, 3, 1.7, 2.3][index % 6] : index % 5 === 0 ? 3 : 2}px`,
+              '--hk-opacity': galaxy ? 0.57 + (index % 4) * 0.1 : 0.35 + (index % 4) * 0.14,
+              '--hk-lift': `${(2 + index % 4) * (index % 3 === 0 ? -1 : 1)}px`,
+              '--hk-pair': `${11 + 6 * Math.cos(2.8 * index)}px`,
               '--hk-duration': `${duration}s`,
-              '--hk-delay': `-${duration * (index + 0.4) / count}s`,
+              '--hk-delay': `-${duration * phase}s`,
             },
           });
         }),
       );
     }
+
+    // CSS drives the motion. Only the burst wrapper needs a new key on each arrival.
+    const highStars = createStars(7, 8.4);
+    const maxStars = createStars(14, 4.6);
+    const persistentStars = createStars(34, 11.5, true);
+    const loop = 'M11 7C8.8 4.8 7.3 3 5.2 3a4 4 0 1 0 0 8C9.4 11 12.4 3 16.8 3a4 4 0 1 1 0 8C14.7 11 13.2 9.2 11 7Z';
+    const infinityMark = h('svg', { viewBox: '0 0 22 14', className: 'dsh-hk-infinity', 'data-infinity': '', 'aria-hidden': true },
+      h('path', { d: loop }), h('path', { d: loop, pathLength: 1 }));
+    const liquid = h('svg', { className: 'dsh-hk-glass', 'aria-hidden': true, focusable: false },
+      h('path', { className: 'dsh-hk-skin' }));
+
+    // Local origin is the fixed infinity mark. Join two outer arcs with mirrored
+    // tangent curves, so there is no internal edge as the two discs overlap.
+    function joinedOutline(distance, radius) {
+      const rest = Math.min(thumbSize / 2, radius);
+      const reach = radius + rest + Math.min(4, rest / 4);
+      if (distance >= reach) return '';
+      if (distance < .1) {
+        return `M${-rest} 0a${rest} ${rest} 0 1 0 ${rest * 2} 0a${rest} ${rest} 0 1 0 ${-rest * 2} 0Z`;
+      }
+      const t = distance / reach;
+      const a = rest + (radius - rest) * Math.min(1, t * 2);
+      const b = rest * (1 - .064 * Math.sin(Math.PI * t));
+      const cos = t ** 2.5;
+      const sin = Math.sqrt(1 - cos * cos);
+      const x = -distance + a * cos, y = a * sin;
+      const u = -b * cos, v = b * sin;
+      const handle = Math.min(v * .93, (u - x) * .41 / sin);
+      const dx = handle * sin, dy = handle * cos;
+      return `M${x} ${-y}C${x + dx} ${dy - y} ${u - dx} ${dy - v} ${u} ${-v}` +
+        `A${b} ${b} 0 1 1 ${u} ${v}C${u - dx} ${v - dy} ${x + dx} ${y - dy} ${x} ${y}` +
+        `A${a} ${a} 0 1 1 ${x} ${-y}Z`;
+    }
+
+    // The span runs from the moving thumb to the fixed dock. Observe only its
+    // painted size, including CSS transitions. No timers, React updates or writes
+    // to the observed box, and no animation loop while the slider is stationary.
+    function watchOutline(rail) {
+      const thumb = rail?.querySelector('.dsh-hk-thumb');
+      const skin = thumb?.querySelector('.dsh-hk-skin');
+      if (!skin || !window.ResizeObserver) return;
+      let atEnd;
+      const observer = new window.ResizeObserver(([{ contentRect: { width, height } }]) => {
+        if (height <= 0) return;
+        const outline = joinedOutline(width, height / 2);
+        if (outline) {
+          if (skin.getAttribute('d') !== outline) skin.setAttribute('d', outline);
+        } else if (skin.hasAttribute('d')) skin.removeAttribute('d');
+        // A little motion around the end stop must not replay the pulse. Sweep
+        // back only once the blue layer is visible under the parting discs.
+        if (atEnd === undefined) atEnd = width < .1;
+        else if (!atEnd && width < .1) {
+          rail.removeAttribute('data-split');
+          rail.setAttribute('data-fused', '');
+          atEnd = true;
+        } else if (atEnd && width >= Math.min(20, height * .6)) {
+          rail.removeAttribute('data-fused');
+          rail.setAttribute('data-split', '');
+          atEnd = false;
+        }
+      });
+      observer.observe(thumb);
+      return () => {
+        observer.disconnect();
+        rail.removeAttribute('data-fused');
+        rail.removeAttribute('data-split');
+      };
+    }
+
+    const burstSparks = Array.from({ length: 10 }, (_, spark) => h('i', {
+      key: spark,
+      style: { '--hk-angle': `${spark * 36}deg`, '--hk-radius': `${22 + spark % 3 * 3}px` },
+    }));
 
     function NativeStyleButton({ onClick }) {
       const tooltipId = useId();
@@ -630,32 +854,43 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function PanelBody({ model, directory, state, select, locked, reportFailure, team, modelName, showModels, showNative }) {
+    function PanelBody({ model, directory, state, mode, select, locked, reportFailure, team, modelName, showModels, showNative }) {
       const input = useRef(null);
       const rail = useRef(null);
       const gesture = useRef(null);
       const saving = useRef(false);
+      const [submission, setSubmission] = useState(null);
+      const [pointerFocus, setPointerFocus] = useState(false);
+      const submitting = submission !== null;
       const pendingMax = useRef(false);
       const cueSequence = useRef(0);
       const [draft, setDraft] = useState(null);
       const [maxCue, setMaxCue] = useState(null);
       const [hoveredNode, setHoveredNode] = useState(null);
       const [nodeTravel, setNodeTravel] = useState(false);
-      const signature = JSON.stringify([model.provider, model.model, model.ids, model.effort]);
+      const signature = useMemo(() => JSON.stringify([model.provider, model.model, model.ids, model.nativeEffort, mode]), [model, mode]);
       const last = model.ids.length - 1;
+      const hasPersistent = model.ids[last] === persistent;
+      const maxIndex = hasPersistent ? last - 1 : last;
       const denominator = Math.max(1, last);
       const highIndex = model.ids.indexOf('high');
-      const highStop = highIndex === last ? -1 : highIndex;
+      const highStop = highIndex === maxIndex ? -1 : highIndex;
       const pending = state.pending?.provider === model.provider && state.pending?.model === model.model;
       const pendingEffort = pending ? state.pending.reasoningEffort ?? model.defaultEffort : model.effort;
-      const savedIndex = Math.max(0, model.ids.indexOf(pendingEffort));
+      // The native effort and /persistent command settle separately. Keep the
+      // released target on the rail while the composer reflects confirmed state.
+      const requestedIndex = submission?.modeChange ? model.ids.indexOf(submission.effort) : -1;
+      const savedIndex = requestedIndex >= 0 ? requestedIndex : Math.max(0, model.ids.indexOf(pendingEffort));
       const dragging = !locked && !state.pending && draft?.signature === signature;
       const index = dragging ? Math.round(draft.position * last) : savedIndex;
       const position = dragging ? draft.position : index / denominator;
       const effort = model.ids[index];
       const name = model.entries.get(effort);
+      const effortAttr = effort === persistent ? 'persistent' : caption.has(effort) ? effort : undefined;
       const blocked = locked || state.pending != null;
-      const noticeShowing = maxCue !== null && index === last;
+      const noticeShowing = maxCue !== null && index === maxIndex;
+
+      useLayoutEffect(() => hasPersistent ? watchOutline(rail.current) : undefined, [hasPersistent]);
 
       function cancelGesture() {
         const active = gesture.current;
@@ -682,9 +917,10 @@ window.__ModuleLoader__.load({
 
       function showMaxAtArrival() {
         const element = rail.current;
-        if (!pendingMax.current || !element || position !== 1) return;
+        const maxPosition = maxIndex / denominator;
+        if (!pendingMax.current || !element || position !== maxPosition) return;
         const progress = Number.parseFloat(window.getComputedStyle(element).getPropertyValue(progressProperty));
-        if (!Number.isFinite(progress) || Math.abs(progress - 1) > 0.000001 ||
+        if (!Number.isFinite(progress) || Math.abs(progress - maxPosition) > 0.000001 ||
             element.getAnimations().some(animation => animation.transitionProperty === progressProperty &&
               (animation.pending || animation.playState === 'running'))) return;
         pendingMax.current = false;
@@ -694,8 +930,8 @@ window.__ModuleLoader__.load({
       useLayoutEffect(showMaxAtArrival, [position, effort, dragging]);
 
       useEffect(() => {
-        if (index !== last) setMaxCue(null);
-      }, [index, last]);
+        if (index !== maxIndex) setMaxCue(null);
+      }, [index, maxIndex]);
       useEffect(() => {
         if (maxCue === null) return;
         const timeout = setTimeout(() => setMaxCue(null), 3000);
@@ -705,26 +941,31 @@ window.__ModuleLoader__.load({
       async function commit(nextIndex, fromNode = false, cueAtMax = fromNode) {
         if (blocked || saving.current || !Number.isInteger(nextIndex) || nextIndex < 0 || nextIndex > last) return;
         const current = directory.getSnapshot();
-        const latest = getModel(current);
+        const latest = getModel(current, mode);
         if (current.pending || !latest || latest.provider !== model.provider || latest.model !== model.model ||
-            latest.effort !== model.effort || !latest.entries.has(model.ids[nextIndex])) return;
+            latest.effort !== model.effort || latest.nativeEffort !== model.nativeEffort ||
+            latest.ids.length !== model.ids.length || latest.ids.some((id, i) => id !== model.ids[i])) return;
         const next = model.ids[nextIndex];
-        pendingMax.current = nextIndex === last && cueAtMax && (!fromNode || latest.effort !== next);
+        pendingMax.current = nextIndex === maxIndex && cueAtMax && (!fromNode || latest.effort !== next);
         if (latest.effort === next) return;
         setNodeTravel(fromNode);
         saving.current = true;
+        setSubmission({ effort: next, modeChange: next === persistent || mode === true });
         try {
+          reportFailure(null);
+          const native = next === persistent ? latest.maximum : next;
           const result = await select({
             provider: latest.provider, model: latest.model,
-            ...(next === undefined ? {} : { reasoningEffort: next }),
-          });
+            ...(native === undefined ? {} : { reasoningEffort: native }),
+          }, next === persistent, mode);
           if (!result?.ok) throw new Error('Unable to select effort');
         } catch {
           pendingMax.current = false;
           setMaxCue(null);
-          reportFailure('未能保存推理等级，请重试。');
+          reportFailure(next === persistent || mode ? '持续模式切换未确认，请核对当前档位并重试。' : '未能保存推理等级，请重试。');
         } finally {
           saving.current = false;
+          setSubmission(null);
         }
       }
 
@@ -759,24 +1000,30 @@ window.__ModuleLoader__.load({
         setHoveredNode(null);
       }
 
+      function focusFromPointer() {
+        setPointerFocus(true);
+        input.current?.focus({ preventScroll: true });
+      }
+
       function move(event) {
         if (!isTrusted(event) || !event.isPrimary) return;
-        const point = pointAt(event);
         const active = gesture.current;
         if (!active) {
-          setHoveredNode(blocked || event.pointerType === 'touch' ? null : point?.node ?? null);
+          setHoveredNode(blocked || event.pointerType === 'touch' ? null : pointAt(event)?.node ?? null);
           return;
         }
-        if (active.id !== event.pointerId || active.type !== event.pointerType || active.signature !== signature || blocked || !point) return;
+        if (active.id !== event.pointerId || active.type !== event.pointerType || active.signature !== signature || blocked) return;
+        const point = pointAt(event);
+        if (!point || (active.dragging && active.position === point.position)) return;
         if (!active.dragging) {
           if (Math.abs(event.clientX - active.startX) < 3) return;
           active.dragging = true;
           setNodeTravel(false);
-          input.current?.focus({ preventScroll: true });
+          focusFromPointer();
         }
         const { position: nextPosition } = point;
         if (active.position !== nextPosition) {
-          pendingMax.current = nextPosition === 1;
+          pendingMax.current = nextPosition === maxIndex / denominator;
         }
         active.position = nextPosition;
         setDraft({ signature, position: nextPosition });
@@ -796,12 +1043,12 @@ window.__ModuleLoader__.load({
         const { nearest, node } = point;
         if (!active.dragging) {
           if (node !== null && node === active.node) {
-            input.current?.focus({ preventScroll: true });
+            focusFromPointer();
             void commit(node, true);
           }
           return;
         }
-        const cueAtMax = active.position !== 1 || pendingMax.current;
+        const cueAtMax = active.position !== maxIndex / denominator || pendingMax.current;
         pendingMax.current = false;
         void commit(nearest, false, cueAtMax);
       }
@@ -813,7 +1060,7 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', null,
-        h('div', { className: 'dsh-hk-head', 'data-effort': caption.has(effort) ? effort : undefined },
+        h('div', { className: 'dsh-hk-head', 'data-effort': effortAttr },
           team,
           h('div', { className: 'dsh-hk-meta' },
             h('strong', { className: 'dsh-hk-value', 'aria-hidden': true }, name),
@@ -826,15 +1073,19 @@ window.__ModuleLoader__.load({
           h(NativeStyleButton, { onClick: showNative }),
         ),
         h('div', {
-          ref: rail, className: 'dsh-hk-rail', 'data-effort': caption.has(effort) ? effort : undefined,
+          ref: rail, className: 'dsh-hk-rail', 'data-effort': effortAttr,
+          'data-with-dock': hasPersistent ? '' : undefined,
+          'data-thumb-hover': !blocked && hoveredNode === index ? '' : undefined,
+          title: hasPersistent && (hoveredNode === last || effort === persistent) ? modeHint : undefined,
           'data-drag': dragging ? '' : undefined,
+          'data-pointer-focus': pointerFocus ? '' : undefined,
           'data-tap': nodeTravel ? '' : undefined,
           'data-node-hover': !blocked && hoveredNode !== null ? '' : undefined,
           style: {
             [progressProperty]: position,
             '--hk-steps': denominator,
             '--hk-high-stop': highStop,
-            '--hk-max-stop': last,
+            '--hk-max-stop': maxIndex,
           },
           onPointerDown: start, onPointerMove: move,
           onPointerLeave: () => setHoveredNode(null),
@@ -844,29 +1095,35 @@ window.__ModuleLoader__.load({
           onTransitionEnd: settled, onTransitionCancel: settled,
         },
           h('span', { className: 'dsh-hk-lane', 'aria-hidden': true },
-            ...model.ids.map((id, stop) => h('i', {
+            ...model.ids.map((id, stop) => id === persistent ? null : h('i', {
               key: id ?? 'provider-default', className: 'dsh-hk-tick', 'aria-hidden': true,
               'data-hovered': !blocked && stop === hoveredNode ? '' : undefined,
               style: { '--hk-stop': stop / denominator },
             })),
             h('span', { className: 'dsh-hk-fill' },
-              h('span', { 'data-layer': 'high' }, highStop >= 0 && h(Stars, { level: 'high' })),
-              h('span', { 'data-layer': 'max' }, last > 0 && h(Stars, { level: 'max' })),
+              h('span', { 'data-layer': 'high' }, highStop >= 0 && highStars),
+              h('span', { 'data-layer': 'max' }, last > 0 && maxStars),
+              hasPersistent && h('span', { 'data-layer': 'persistent' }, persistentStars),
             ),
           ),
-          noticeShowing && h('span', { key: maxCue, className: 'dsh-hk-burst', 'aria-hidden': true },
-            ...Array.from({ length: 10 }, (_, spark) => h('i', {
-              key: spark,
-              style: { '--hk-angle': `${spark * 36}deg`, '--hk-radius': `${22 + spark % 3 * 3}px` },
-            })),
-          ),
-          h('span', { className: 'dsh-hk-thumb', 'aria-hidden': true }),
+          noticeShowing && h('span', { key: maxCue, className: 'dsh-hk-burst', 'aria-hidden': true }, ...burstSparks),
+          h('span', { className: 'dsh-hk-thumb', 'aria-hidden': true },
+            hasPersistent && liquid, hasPersistent && infinityMark),
           h('input', {
             type: 'range', className: 'dsh-hk-range', ref: input,
-            min: 0, max: last, step: 1, value: index, disabled: blocked || last < 1,
+            // Native disabled drops keyboard focus. Keep it during our own write,
+            // rejecting further input until both the directory and command settle.
+            min: 0, max: last, step: 1, value: index, disabled: (blocked && !submitting) || last < 1,
+            'aria-busy': submitting || undefined, 'aria-disabled': submitting || undefined,
             'aria-label': '推理等级', 'aria-valuetext': name,
+            'aria-description': hasPersistent ? modeHint : undefined,
+            onBlur: () => setPointerFocus(false),
             onKeyDown: event => {
-              if (rangeKeys.has(event.key)) event.stopPropagation();
+              if (rangeKeys.has(event.key)) {
+                setPointerFocus(false);
+                event.stopPropagation();
+                if (saving.current || blocked) event.preventDefault();
+              }
             },
             onChange: event => {
               if (isTrusted(event) && !gesture.current) {
@@ -878,15 +1135,23 @@ window.__ModuleLoader__.load({
       );
     }
 
+    // DSH 0.3 scopes popups to the originating plugin. Older mounts use the body directly.
+    function BodyPortal({ children }) {
+      return createPortal(children, document.body);
+    }
+
     function Seat(props) {
       const { directory, available, load, loadProviderKinds, useSession, useSessions, useProjection, sessionId } = props;
+      const { useDocumentPortal = () => BodyPortal } = props;
+      const Portal = useDocumentPortal();
       const state = useSyncExternalStore(directory.subscribe, directory.getSnapshot);
       const addressedChild = useSession(snapshot => snapshot.subagent !== null);
       const listedChild = useSessions(snapshot => snapshot.byId[sessionId]?.origin === 'subagent');
       const allowed = available && !addressedChild && !listedChild;
+      const mode = useSyncExternalStore(props.persistence.subscribe, props.persistence.getSnapshot);
       const teamEnabled = useProjection('agentTeam', value => value?.enabled);
       const needsDisableConfirmation = useProjection('modelSelection', value => value == null ? undefined : value.lastUsed !== null);
-      const model = getModel(state);
+      const model = useMemo(() => getModel(state, mode), [state, mode]);
       const saved = state.current;
       const active = state.groups.find(group => group.id === saved?.provider)
         ?.models.find(option => option.id === saved?.model);
@@ -909,8 +1174,11 @@ window.__ModuleLoader__.load({
       const canWrite = () => isCurrentPane() && writableSession.current === sessionId;
       const reportFailure = message => { if (isCurrentPane()) setError(message); };
 
-      function select(selection) {
+      function select(selection, enable, previous) {
         if (!canWrite()) return Promise.resolve(undefined);
+        if (enable || previous) {
+          return props.persistence.change(selection, enable, previous, canWrite);
+        }
         return props.select(selection);
       }
 
@@ -935,6 +1203,7 @@ window.__ModuleLoader__.load({
           return;
         }
         if (props.locked) return;
+        void props.persistence.refresh();
         const shown = changeView(active ? 'effort' : 'models');
         void load().catch(() => {
           if (activePane.current === shown) setError('未能加载模型目录，请重试。');
@@ -981,7 +1250,7 @@ window.__ModuleLoader__.load({
         return () => document.removeEventListener('pointerdown', outside, true);
       }, [pane]);
       useEffect(() => {
-        setProviderKinds(new Map());
+        setProviderKinds(kinds => kinds.size ? new Map() : kinds);
         if (!allowed || view !== 'models') return;
         const providerIds = new Set(state.groups.filter(group => !nativeProviders.has(group.id) && group.models.length > 0)
           .map(group => group.id));
@@ -1031,7 +1300,20 @@ window.__ModuleLoader__.load({
           reportFailure, close,
         }) : null;
       const showModels = event => { if (isTrusted(event) && isCurrentPane()) changeView('models'); };
-      const showNative = () => { if (isCurrentPane()) props.showNative(); };
+      const showNative = async () => {
+        if (!isCurrentPane()) return;
+        if (mode) {
+          if (!canWrite() || locked) return;
+          try {
+            const result = await props.persistence.change(null, false, mode, canWrite);
+            if (!result?.ok) throw new Error();
+          } catch {
+            reportFailure('未能确认已关闭持续模式，请重试。');
+            return;
+          }
+        }
+        if (isCurrentPane()) props.showNative();
+      };
       const groups = view === 'models' ? state.groups.filter(group => group.models.length > 0)
         .toSorted((left, right) => (nativeProviders.get(left.id)?.order ?? 2) - (nativeProviders.get(right.id)?.order ?? 2)) : [];
       function renderProvider(group) {
@@ -1078,7 +1360,7 @@ window.__ModuleLoader__.load({
         : model
           ? h(PanelBody, {
             key: JSON.stringify([model.provider, model.model]),
-            model, state, directory, team, select, locked, reportFailure, modelName, showModels, showNative,
+            model, state, mode, directory, team, select, locked, reportFailure, modelName, showModels, showNative,
           })
           : h('div', { className: 'dsh-hk-head' },
             team,
@@ -1092,29 +1374,35 @@ window.__ModuleLoader__.load({
           );
 
       function triggerContents(effortLabel) {
+        const continuous = mode && effortLabel === '持续';
         return [
-          h('span', { key: 'compact', className: 'dsh-hk-compact', 'aria-hidden': true }, '◈'),
+          continuous ? h('svg', { key: 'bolt', viewBox: '0 0 20 20', className: 'dsh-hk-trigger-quick', 'aria-hidden': true },
+            h('path', { d: 'M11 1.5H8.9a1.5 1.5 0 0 0-1.2.6L2.8 11a1 1 0 0 0 .9 1.5h4.1l-.9 4.8c-.2 1.1 1 1.5 1.7.8l8-9.3a1 1 0 0 0-.8-1.7h-4.7l1.1-4.2c.2-.8-.3-1.4-1.2-1.4Z' }))
+            : h('span', { key: 'compact', className: 'dsh-hk-compact', 'aria-hidden': true }, '◈'),
           h('span', { key: 'model', className: 'dsh-hk-trigger-name' }, modelName),
-          model && h('span', { key: 'effort', className: 'dsh-hk-trigger-effort' }, effortLabel),
-          h(Mark, { key: 'chevron' }),
+          (model || continuous) && h('span', { key: 'effort', className: 'dsh-hk-trigger-effort' }, effortLabel),
+          !continuous && h(Mark, { key: 'chevron' }),
         ];
       }
 
+      const triggerLabel = mode ? '持续' : model?.entries.get(model.effort);
       return h('div', { className: 'dsh-hk dsh-hk-seat' },
         h('button', {
           ref: trigger, type: 'button', className: 'dsh-hk-trigger', 'data-dsh-hk-trigger': '',
+          'data-persistent': mode ? '' : undefined, title: mode ? modeHint : undefined,
           'aria-haspopup': 'dialog', 'aria-expanded': open, 'aria-controls': open ? dialogId : undefined,
-          'aria-label': model ? `${modelName} ${model.entries.get(model.effort)}` : modelName,
+          'aria-label': triggerLabel ? `${modelName} ${triggerLabel}` : modelName,
           disabled: props.locked && !open,
           onClick: launch,
           onKeyDown: event => { if (isTrusted(event) && event.key === 'Escape' && open) { event.stopPropagation(); close(); } },
-        }, ...triggerContents(model?.entries.get(model.effort))),
+        }, ...triggerContents(triggerLabel)),
         // Match the button's Off geometry without changing its visible caption or its hit target.
         h('span', {
           className: 'dsh-hk-trigger dsh-hk-off-anchor', 'aria-hidden': true, style: { anchorName },
         }, ...triggerContents('Off')),
-        open && createPortal(h('section', {
+        open && h(Portal, null, h('section', {
           id: dialogId, ref: popup, className: 'dsh-hk dsh-hk-popup', 'data-dsh-hk-popup': '', 'data-view': view,
+          'data-continuous': model?.entries.has(persistent) && view === 'effort' ? '' : undefined,
           role: 'dialog', tabIndex: -1, 'aria-label': view === 'models' ? '切换模型' : '推理滑块',
           style: { '--hk-anchor': anchorName },
           onBlur: event => {
@@ -1125,7 +1413,7 @@ window.__ModuleLoader__.load({
         },
           panel,
           error && h('p', { role: 'alert' }, error),
-        ), document.body),
+        )),
       );
     }
 
@@ -1149,6 +1437,21 @@ window.__ModuleLoader__.load({
         let stopSeat;
         let stopRestore;
         let readProviderDirectory;
+        let commands;
+        const watchers = new Set();
+        const refreshModes = () => { for (const refresh of watchers) void refresh(); };
+        ctx.inject(['remote', 'remote.commands'], scope => {
+          scope.effect(() => {
+            commands = scope.remote.commands;
+            refreshModes();
+            window.addEventListener('focus', refreshModes);
+            return () => {
+              window.removeEventListener('focus', refreshModes);
+              commands = undefined;
+            };
+          }, 'dsh-huakuai: persistent mode commands');
+          scope.remote.$on?.('commands/change', refreshModes);
+        });
         const writingSessions = new Set();
         ctx.inject(['remote', 'remote.llm'], scope => {
           scope.effect(() => {
@@ -1191,8 +1494,113 @@ window.__ModuleLoader__.load({
                   writingSessions.delete(sessionId);
                 }
               }
+              const listeners = new Set();
+              let mode = null;
+              let revision = 0;
+              // DSH can acknowledge select() before delivering the session projection.
+              // Wait for the requested native effort on both sides of a mode change.
+              function waitForEffort(before, target, valid) {
+                return new Promise(resolve => {
+                  let done = false;
+                  let unsubscribe;
+                  const timer = setTimeout(() => finish(false), 2500);
+                  function finish(ok) {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    unsubscribe?.();
+                    resolve(ok);
+                  }
+                  function inspect() {
+                    try {
+                      const current = getModel(getSnapshot(), mode);
+                      if (!valid() || current?.provider !== before.provider || current.model !== before.model ||
+                          current.maximum !== before.maximum || !current.entries.has(persistent) ||
+                          !current.entries.has(target)) return finish(false);
+                      if (current.nativeEffort === target) return finish(true);
+                      if (current.nativeEffort !== before.nativeEffort) finish(false);
+                    } catch { finish(false); }
+                  }
+                  inspect();
+                  if (!done) {
+                    try {
+                      unsubscribe = directory.store.subscribe(inspect);
+                      if (done) unsubscribe?.();
+                      else inspect();
+                    } catch { finish(false); }
+                  }
+                });
+              }
+              async function refresh() {
+                const serial = ++revision;
+                if (!commands || !canUse()) return null;
+                try {
+                  const response = await commands.list(sessionId);
+                  if (serial !== revision || !canUse() || !response?.ok || !Array.isArray(response.value)) return null;
+                  const id = response.value.find(item => item?.name === 'persistent')?.definitionId;
+                  const actual = id === 'dsh-huakuai.persistent.on' ? true : id === 'dsh-huakuai.persistent.off' ? false : null;
+                  if (actual !== mode) {
+                    mode = actual;
+                    for (const listener of listeners) listener();
+                  }
+                  return mode;
+                } catch {
+                  return null;
+                }
+              }
+              const persistence = {
+                refresh,
+                getSnapshot: () => mode,
+                subscribe(listener) {
+                  listeners.add(listener);
+                  watchers.add(refresh);
+                  void refresh();
+                  return () => {
+                    listeners.delete(listener);
+                    if (!listeners.size) {
+                      watchers.delete(refresh);
+                      revision++;
+                    }
+                  };
+                },
+                change(selection, enabled, previous, stillCurrent) {
+                  return write(async () => {
+                    const valid = () => canUse() && stillCurrent() && !getSnapshot().pending;
+                    const before = getModel(getSnapshot(), mode);
+                    if (!commands || previous !== mode || !valid()) return undefined;
+                    if (selection && (!before || before.model !== selection.model || before.provider !== selection.provider ||
+                        !before.entries.has(selection.reasoningEffort) || (enabled &&
+                          (selection.reasoningEffort !== before.maximum || !before.entries.has(persistent))))) return undefined;
+                    if (enabled && before.nativeEffort !== before.maximum) {
+                      const result = await directory.select(selection);
+                      if (!result?.ok) return result;
+                      if (!await waitForEffort(before, before.maximum, valid)) return undefined;
+                      const latest = getModel(getSnapshot(), mode);
+                      if (!valid() || latest?.provider !== before.provider || latest.model !== before.model ||
+                          latest.nativeEffort !== before.maximum || latest.maximum !== before.maximum) return undefined;
+                    }
+                    if (!valid() || previous !== mode) return undefined;
+                    try {
+                      const result = await commands.execute(sessionId, enabled ? '/persistent on' : '/persistent off', []);
+                      if (!result?.ok || result.value?.result?.kind !== 'success') return undefined;
+                    } finally {
+                      await refresh();
+                    }
+                    if (mode !== enabled) return undefined;
+                    if (!enabled && selection && before.nativeEffort !== selection.reasoningEffort) {
+                      const current = getModel(getSnapshot());
+                      if (!valid() || current?.provider !== before.provider || current.model !== before.model ||
+                          current.nativeEffort !== before.nativeEffort || !current.entries.has(selection.reasoningEffort)) return undefined;
+                      const result = await directory.select(selection);
+                      if (!result?.ok) return result;
+                      if (!await waitForEffort(before, selection.reasoningEffort, valid) || mode !== enabled) return undefined;
+                    }
+                    return { ok: true };
+                  });
+                },
+              };
               return {
-                available,
+                available, persistence,
                 directory: {
                   subscribe: callback => directory.store.subscribe(callback),
                   getSnapshot,
@@ -1209,16 +1617,18 @@ window.__ModuleLoader__.load({
                 }),
                 teamActions() {
                   if (!canWrite()) return undefined;
-                  // Pinned rc.5 native contribution owns both the save and the confirmation.
-                  const native = ctx.slots.entriesOfSlot(optionsSlot).find(entry =>
-                    entry.options.id === 'agent-team' && entry.locale === 'agent-team' &&
-                    (entry.options.priority ?? 0) === 0,
-                  );
+                  // 0.3 moved the actions from the menu row to a keyed detail pane.
+                  // Resolve live entries on every click. Never bypass the native confirmation.
+                  const nativeTeam = entry => entry?.locale === 'agent-team' &&
+                    (entry.options.priority ?? 0) === 0 && (entry.module === undefined || entry.module === teamModule);
+                  const row = ctx.slots.entriesOfSlot(optionsSlot).find(entry => entry.options.id === 'agent-team');
+                  if (!nativeTeam(row)) return undefined;
+                  const pane = ctx.slots.entriesOfSlot(paneSlot).find(entry => entry.options.key === 'agent-team');
+                  if (pane && !nativeTeam(pane)) return undefined;
                   const confirmation = ctx.slots.entriesOfSlot('shell.overlay').some(entry =>
-                    entry.options.id === 'agent-team.disable' && entry.locale === 'agent-team' &&
-                    (entry.options.priority ?? 0) === 0,
+                    entry.options.id === 'agent-team.disable' && nativeTeam(entry),
                   );
-                  const actions = native?.inject?.(sessionId);
+                  const actions = (pane ?? row).inject?.(sessionId);
                   if (typeof actions?.selectTeamMode !== 'function') return undefined;
                   return {
                     selectTeamMode: enabled => write(() => actions.selectTeamMode(enabled)),
