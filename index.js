@@ -437,8 +437,9 @@ export function apply(ctx, config) {
       const visible = tools.some(item => item.name === TOOL || item.name === 'run_code');
       // A discarded prompt assembly must not change the live turn's clock.
       const proposal = proposeBudget(run, states.get(agent).policy);
-      if (visible) renew(proposal, Date.now());
-      run.prepared = { signal, visible, toolStep, proposal };
+      const observedAt = Date.now();
+      if (visible) renew(proposal, observedAt);
+      run.prepared = { signal, visible, toolStep, proposal, observedAt };
       prepared.set(input, visible ? proposal : undefined);
       return visible ? proposal : undefined;
     }
@@ -495,8 +496,11 @@ export function apply(ctx, config) {
     const changed = run.policy !== state.policy;
     if (native) Object.assign(run, prepared.proposal, { activeStep: prepared.toolStep });
     else if (changed) Object.assign(run, proposeBudget(run, state.policy));
-    const now = Date.now();
-    if (!run.policy.refresh && (!validTime(now) || now >= run.deadline)) {
+    // Use the budget's clock reading for this request's reminder. A fixed
+    // runtime limit must still check wall time after any intervening hooks.
+    const now = native ? prepared.observedAt : Date.now();
+    const limitTime = native && !run.policy.refresh ? Date.now() : now;
+    if (!run.policy.refresh && (!validTime(limitTime) || limitTime >= run.deadline)) {
       stopRun(state);
       return { kind: 'reject' };
     }
@@ -517,7 +521,7 @@ export function apply(ctx, config) {
       run.denied = false;
       run.recovered = '';
       run.plan = run.lastWait = undefined;
-      messages.push('仍在同一轮内。请结合已完成工作按用户最新要求调整。用户要求暂停或停止时立即遵循。' + clock(run, now));
+      messages.push('仍在同一轮内。请结合已完成工作按用户最新要求调整。用户要求暂停或停止时立即遵循。');
     } else if (rebuilt && !snapshots) {
       messages.push(run.recovered);
     }
@@ -526,15 +530,17 @@ export function apply(ctx, config) {
     run.boundary = false;
     run.seenWindow = run.window;
     if (!validTime(now)) {
-      if (!run.clockFailed) messages.push('当前时钟不可用，请勿猜测时间。');
+      if (!run.clockFailed || rebuilt) messages.push('当前时钟不可用，请勿猜测时间。');
       run.clockFailed = true;
     } else {
       const due = run.lastReminder === null || rebuilt || run.clockFailed ||
         ((!run.policy.boundariesOnly || boundary) &&
           (run.policy.reminder === 0 || now - run.lastReminder >= run.policy.reminder * 1000));
       run.clockFailed = false;
-      if (due || human) {
-        if (!(human && step > 1) && !rebuilt) messages.push('当前 UTC 时间 ' + iso(now) + '。');
+      if (due) {
+        // A recovered checkpoint carries the recording time, not the current
+        // inference time. Each fresh context needs the latter independently.
+        messages.push(human && step > 1 ? clock(run, now) : '当前 UTC 时间 ' + iso(now) + '。');
         run.lastReminder = now;
       }
     }

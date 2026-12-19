@@ -15,6 +15,9 @@ window.__ModuleLoader__.load({
     ]);
     const rangeKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
     const thumbSize = 31;
+    const dockGap = 42;
+    const holdMs = 1000;
+    const holdHint = '继续按住即可启用';
     const progressProperty = '--dsh-hk-progress';
     const maxNotice = '消耗额度更快';
     const persistent = Symbol('持续');
@@ -27,6 +30,130 @@ window.__ModuleLoader__.load({
     function anchorNameFor(id) {
       return `--dsh-hk-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
     }
+
+    // Only the keyed renderers below can add these markers. The host still
+    // owns the recorded events, the trajectory view and all other messages.
+    function hiddenReceipt(kind) {
+      return h('span', { hidden: true, 'aria-hidden': true, 'data-dsh-hk-silent': kind });
+    }
+
+    function PersistentReceipt({ node }) {
+      const result = node.outcome;
+      if (result?.kind !== 'error') return hiddenReceipt('switch');
+      return h('div', { className: 'dsh-hk-receipt', role: 'alert' }, result.text || '持续模式操作失败。');
+    }
+
+    // Keep an explicit status/budget answer available on the existing model
+    // button while it is the last result. Never replay an old notification.
+    function lastQuery(chat) {
+      const node = chat.legacy?.nodes?.at(-1);
+      if (node?.kind !== 'command' || node.name !== 'persistent' || node.outcome?.kind !== 'success') return;
+      const action = node.args?.trim().split(/\s+/, 1)[0];
+      if (action === 'status' || action === 'budget' || action === '') return node.outcome.text;
+    }
+
+    function PersistentCheck({ block, phase, inspect }) {
+      if (phase === 'result' && block.isError) {
+        return h('div', { className: 'dsh-hk-receipt' }, '持续任务检查失败。',
+          inspect && h('button', { type: 'button', onClick: () => inspect() }, '查看详情'));
+      }
+      return hiddenReceipt(block.parentCallId ? 'child-check' : 'check');
+    }
+
+    const ownSections = new Set(['dsh-huakuai:persistent', 'dsh-huakuai:budget',
+      'dsh-huakuai:deadline', 'dsh-huakuai:recovery']);
+    function mountPromptView(slots) {
+      // Only wrap the stock, uncustomized rc.4 renderer. Keep unrelated
+      // sections, notices and the original disclosure controls intact.
+      const name = 'conversation.chat.node';
+      const key = 'system-prompt';
+      const stock = slots.entriesOfSlot(name).find(row => row.options.key === key);
+      if (!stock?.component || stock.locale !== 'chat' || stock.inject || stock.children ||
+          (stock.options.priority ?? 0) !== 0 ||
+          (stock.module && stock.module !== '@deepseek-ai/dsh-client-ui-chat')) return;
+      return slots.register({ name, key, priority: -10, locale: stock.locale }, function PromptView(props) {
+        const { node } = props;
+        const message = node.data.message;
+        if (!Array.isArray(message?.changes)) return h(stock.component, props);
+        const changes = message.changes.filter(change => !ownSections.has(change.name));
+        if (changes.length === message.changes.length) return h(stock.component, props);
+        if (!changes.length && !message.notices?.length) return null;
+        const data = { ...node.data, message: { ...message, changes } };
+        return h(stock.component, { ...props, node: { ...node, data } });
+      });
+    }
+
+    function activeStart(chat) {
+      const timeline = chat.timeline;
+      const id = timeline?.turnOrder?.at(-1);
+      const turn = timeline?.turns?.get(id);
+      if (!turn || turn.end || !Number.isFinite(turn.start?.time)) return null;
+      // Only human turns start this plugin. Never inspect message bodies.
+      const first = chat.locations?.getStep?.(id, 1);
+      if (!first?.some(key => ['user', 'steering'].includes(chat.nodes.get(key)?.kind))) return null;
+      return turn.start.time;
+    }
+
+    function elapsedLabel(seconds) {
+      if (seconds < 60) return seconds + '秒';
+      const hours = Math.floor(seconds / 3600);
+      return (hours ? hours + '小时' : '') + Math.floor(seconds / 60) % 60 + '分' + seconds % 60 + '秒';
+    }
+
+    function WorkPill({ start }) {
+      const [seconds, setSeconds] = useState(() => Math.max(0, Math.floor((Date.now() - start) / 1000)));
+      useEffect(() => {
+        let timer;
+        function tick() {
+          clearTimeout(timer);
+          const ms = Math.max(0, Date.now() - start);
+          setSeconds(Math.floor(ms / 1000));
+          if (!document.hidden) timer = setTimeout(tick, 1000 - ms % 1000);
+        }
+        tick();
+        document.addEventListener('visibilitychange', tick);
+        return () => {
+          clearTimeout(timer);
+          document.removeEventListener('visibilitychange', tick);
+        };
+      }, [start]);
+      return h('div', { className: 'dsh-hk dsh-hk-work', 'data-dsh-hk-work': '', role: 'status' },
+        h('svg', { viewBox: '0 0 22 14', 'aria-hidden': true, focusable: false },
+          h('path', { d: loop }), h('path', { d: loop, pathLength: 100 })),
+        h('span', null, '处理中'),
+        h('span', { role: 'timer', 'aria-live': 'off' }, elapsedLabel(seconds)));
+    }
+
+    function WorkTurn({ sessionId, watchWork, start, paused }) {
+      const [enabled, setEnabled] = useState(false);
+      useEffect(() => watchWork(sessionId, setEnabled), [sessionId, watchWork]);
+      return enabled && !paused ? h(WorkPill, { start }) : null;
+    }
+
+    function RunningWork({ sessionId, useChat, useSessionStatus, watchWork }) {
+      const start = useChat(activeStart);
+      const paused = useSessionStatus?.(snapshot => !!snapshot.get(sessionId)?.pendingInteraction);
+      return start === null ? null : h(WorkTurn, { key: start, sessionId, start, watchWork, paused });
+    }
+
+    function WorkDock(props) {
+      const { session, sessionId, useChat } = props;
+      if (!session?.running || session.removed || session.subagent || typeof useChat !== 'function') return null;
+      return h(RunningWork, { ...props, key: sessionId });
+    }
+
+    function commandMode(entries) {
+      const id = entries.find(item => item?.name === 'persistent')?.definitionId;
+      return id === 'dsh-huakuai.persistent.on' ? true : id === 'dsh-huakuai.persistent.off' ? false : null;
+    }
+
+    // Uniform angles slow the horizontal motion through both turns. Share one
+    // transform animation across all particles, with no per-frame JS or layout.
+    const orbitFrames = Array.from({ length: 49 }, (_, i) => {
+      const angle = (i % 48) * Math.PI / 24;
+      const x = Math.cos(angle).toFixed(6), y = Math.sin(angle).toFixed(6);
+      return `${(100 * i / 48).toFixed(5)}% {transform:translate(calc(var(--hk-rx) * ${x}),calc(var(--hk-ry) * ${y}))}`;
+    }).join('\n');
 
     const styles = `
       @property --dsh-hk-progress {
@@ -52,6 +179,51 @@ window.__ModuleLoader__.load({
       .dsh-hk * {box-sizing:border-box}
       .dsh-hk,.dsh-hk *,.dsh-hk *::before,.dsh-hk *::after {corner-shape:round}
       .dsh-hk-seat {position:relative;min-width:0}
+      /* Collapse the host's row spacing as well as the receipt itself.
+         A nested check must never hide its parent program or sibling tools. */
+      [data-chat-flow-kind="command"]:has([data-dsh-hk-silent="switch"]),
+      [data-chat-flow-kind="tool-call"]:has([data-dsh-hk-silent="check"]),
+      [data-chat-call-id]:has(> [data-slot="tool.call.toolview"] > [data-dsh-hk-silent="child-check"]) {
+        display:none!important;
+      }
+      .dsh-hk-receipt {font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+      .dsh-hk-receipt button {margin-left:4px;text-decoration:underline}
+      .dsh-hk-work {
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        align-self:center;
+        width:max-content;
+        max-width:100%;
+        min-height:34px;
+        margin:0 auto 1px;
+        padding:6px 12px;
+        gap:8px;
+        border:1px solid #00000010;
+        border-radius:999px;
+        background:#fff;
+        color:#1b1b1f;
+        font:13px/20px var(--dsw-font-family,system-ui,sans-serif);
+        white-space:nowrap;
+        pointer-events:none;
+        user-select:none;
+      }
+      .dsh-hk-work [role="timer"] {color:#6e6e73;font-variant-numeric:tabular-nums}
+      .dsh-hk-work svg {display:block;width:16px;height:12px;flex:none;overflow:visible;
+        fill:none;stroke:var(--hk-persist);stroke-width:1.85;stroke-linecap:round}
+      .dsh-hk-work path:first-child {opacity:.46}
+      .dsh-hk-work path:last-child {stroke-dasharray:21 79;animation:dsh-hk-work-loop 2s linear infinite}
+      @keyframes dsh-hk-work-loop {to {stroke-dashoffset:-100}}
+      [data-ds-dark-theme] .dsh-hk-work {background:var(--hk-panel);border-color:#ffffff20;color:var(--hk-fg)}
+      [data-ds-dark-theme] .dsh-hk-work [role="timer"] {color:var(--hk-muted)}
+      @media (prefers-reduced-motion:reduce) {
+        .dsh-hk-work path:first-child {opacity:1}
+        .dsh-hk-work path:last-child {display:none;animation:none}
+      }
+      @media (forced-colors:active) {
+        .dsh-hk-work {border-color:CanvasText}
+        .dsh-hk-work svg {stroke:CanvasText}
+      }
       .dsh-hk-popup {
         --hk-popup-width:min(315px,calc(100vw - 24px));
         position:fixed;
@@ -109,17 +281,13 @@ window.__ModuleLoader__.load({
         padding:0 9px;
       }
       .dsh-hk-trigger[data-persistent] .dsh-hk-trigger-effort {
-        color:var(--hk-persist);font-size:13px;flex:none;white-space:nowrap;
-      }
-      .dsh-hk-trigger[data-persistent] .dsh-hk-trigger-effort,
-      .dsh-hk-trigger[data-persistent] .dsh-hk-trigger-quick {
+        display:inline-block;color:var(--hk-persist);font-size:13px;flex:none;white-space:nowrap;
         animation:dsh-hk-reveal .22s ease-out;
       }
       @keyframes dsh-hk-reveal {
         from {opacity:.4;filter:blur(2px)}
         to {opacity:1;filter:blur(0)}
       }
-      .dsh-hk-trigger-quick {display:block;width:15px;height:15px;fill:currentColor;flex:none}
       .dsh-hk-compact {display:var(--dsh-composer-model-icon-display,none)}
       .dsh-hk-expand,.dsh-hk-check {
         display:block;
@@ -242,6 +410,13 @@ window.__ModuleLoader__.load({
         background-clip:text;color:transparent;
         transition:background-position .38s ease-in-out;
       }
+      .dsh-hk-head[data-holding] .dsh-hk-value {
+        background-image:linear-gradient(90deg,var(--hk-persist) 49%,#99979f 51%);
+        background-size:205% 100%;
+        background-position:calc((1 - var(--hk-charge,0)) * 100%) 50%;
+        transition:none;
+      }
+      .dsh-hk-head[data-ready] .dsh-hk-value {transition:none}
       .dsh-hk-popup[data-continuous] {border-radius:19px;padding:14px 15px 11px}
       .dsh-hk-popup[data-continuous] .dsh-hk-team {margin-left:-7px;margin-top:-3px}
       .dsh-hk-popup[data-continuous] .dsh-hk-native {margin-right:-5px;margin-top:-3px}
@@ -330,8 +505,11 @@ window.__ModuleLoader__.load({
         border-radius:20px;
         cursor:grab;
         touch-action:none;
-        --hk-thumb-x:calc(11px + (100% - 22px) * var(--dsh-hk-progress));
+        --hk-gap:0px;
+        --hk-native-span:calc(100% - 22px - var(--hk-gap));
         --hk-step:calc(var(--dsh-hk-progress) * var(--hk-steps));
+        --hk-thumb-x:calc(11px + var(--hk-native-span) * min(1,var(--hk-step) / max(1,var(--hk-max-stop)))
+          + var(--hk-gap) * max(0,var(--hk-step) - var(--hk-max-stop)));
         --hk-persistent-mix:clamp(0,calc((var(--hk-step) - var(--hk-max-stop) - .62) / .38),1);
         --hk-thumb-size:${thumbSize}px;
         --hk-high-mix:clamp(0,min(
@@ -339,6 +517,9 @@ window.__ModuleLoader__.load({
           calc(var(--hk-high-stop) - var(--hk-step) + 1)),1);
         --hk-max-mix:clamp(0,calc(var(--hk-step) - var(--hk-max-stop) + 1),1);
         transition:--dsh-hk-progress 100ms ease-out;
+      }
+      .dsh-hk-rail[data-with-dock] {
+        --hk-gap:min(${dockGap}px,calc((100% - 22px) / var(--hk-steps)));
       }
       .dsh-hk-rail::before {
         content:"";
@@ -360,7 +541,7 @@ window.__ModuleLoader__.load({
         background:var(--hk-edge);
       }
       .dsh-hk-rail[data-with-dock] .dsh-hk-lane::before {
-        right:calc((100% - 22px) / var(--hk-steps) - 2.5px);
+        right:calc(var(--hk-gap) - 2.5px);
       }
       .dsh-hk-fill {
         position:absolute;
@@ -396,7 +577,6 @@ window.__ModuleLoader__.load({
         from {transform:translate(-36%,22%)}
         to {transform:translate(34%,-15%)}
       }
-      .dsh-hk-fill [data-layer="persistent"] .dsh-hk-star {color:#fff5ff}
       .dsh-hk-rail[data-fused] .dsh-hk-fill [data-layer="persistent"]::after,
       .dsh-hk-rail[data-split] .dsh-hk-fill [data-layer="max"]::before {
         content:"";position:absolute;inset:0;
@@ -420,6 +600,10 @@ window.__ModuleLoader__.load({
       .dsh-hk-rail[data-effort="persistent"] .dsh-hk-infinity path:last-child {
         stroke-dashoffset:0;opacity:1;transition:stroke-dashoffset .38s ease-in-out,opacity .04s;
       }
+      .dsh-hk-rail[data-holding] .dsh-hk-infinity path:last-child {
+        stroke-dashoffset:calc(1 - var(--hk-charge,0));opacity:1;transition:none;
+      }
+      .dsh-hk-rail[data-ready] .dsh-hk-infinity path:last-child {transition:none}
       .dsh-hk-stars {
         position:absolute;
         inset:0;
@@ -447,7 +631,20 @@ window.__ModuleLoader__.load({
       .dsh-hk-fill [data-layer="max"] .dsh-hk-star:nth-child(2n)::before {
         box-shadow:var(--hk-pair) var(--hk-lift) 0 -.2px #ffffffa6;
       }
-      .dsh-hk-fill [data-layer="persistent"] .dsh-hk-star:nth-child(3n+1) {animation-direction:reverse}
+      .dsh-hk-fill [data-layer="persistent"] .dsh-hk-stars {container-type:size}
+      .dsh-hk-fill [data-layer="persistent"] .dsh-hk-star {
+        /* A fractional box can snap to 2 by 1 pixels on an odd-height rail.
+           Paint the fractional radius inside an integer square instead. */
+        inset-inline:auto;
+        left:calc(50% - 2px);top:calc(50% - 2px);
+        width:4px;height:4px;
+        color:#fff5ff;
+        background:radial-gradient(circle,currentColor calc(var(--hk-size) / 2 - .33px),
+          transparent calc(var(--hk-size) / 2 + .33px));
+        animation-name:dsh-hk-orbit;
+      }
+      .dsh-hk-fill [data-layer="persistent"] .dsh-hk-star::before {content:none}
+      @keyframes dsh-hk-orbit {${orbitFrames}}
       .dsh-hk-rail[data-fused] [data-layer="persistent"] .dsh-hk-stars {
         animation:dsh-hk-scatter .46s cubic-bezier(.15,.7,.25,1);
       }
@@ -464,17 +661,19 @@ window.__ModuleLoader__.load({
         animation:dsh-hk-sheen 2.9s infinite alternate ease-in-out;
       }
       @keyframes dsh-hk-drift {
-        from {transform:translateX(calc(100% + 7px))}
-        25% {transform:translate(calc(75% + 3.5px),var(--hk-lift));opacity:calc(var(--hk-opacity) * .57)}
-        50% {transform:translate(calc(50% - 3px),0);opacity:var(--hk-opacity)}
-        75% {transform:translate(calc(25% - 3.5px),calc(-1 * var(--hk-lift)));opacity:calc(var(--hk-opacity) * .72)}
-        to {transform:translateX(-7px)}
+        from {transform:translateX(calc(100% + 2px));opacity:0}
+        8% {opacity:var(--hk-opacity)}
+        25% {transform:translate(calc(75% - 4px),var(--hk-lift));opacity:calc(var(--hk-opacity) * .73)}
+        50% {transform:translate(calc(50% - 10px),0);opacity:var(--hk-opacity)}
+        75% {transform:translate(calc(25% - 16px),calc(-1 * var(--hk-lift)));opacity:calc(var(--hk-opacity) * .82)}
+        92% {opacity:var(--hk-opacity)}
+        to {transform:translateX(-22px);opacity:0}
       }
       @keyframes dsh-hk-sheen {from {transform:translateX(-65%)} to {transform:translateX(65%)}}
       .dsh-hk-burst {
         position:absolute;
         top:50%;
-        left:calc(11px + (100% - 22px) * var(--hk-max-stop) / var(--hk-steps));
+        left:calc(11px + var(--hk-native-span));
         pointer-events:none;
         z-index:1;
       }
@@ -493,7 +692,7 @@ window.__ModuleLoader__.load({
       }
       .dsh-hk-tick {
         position:absolute;
-        left:calc(11px + (100% - 22px) * var(--hk-stop));
+        left:calc(11px + var(--hk-native-span) * var(--hk-stop));
         transform:translateX(-50%);
         top:calc(50% - 2px);
         width:4px;
@@ -561,6 +760,7 @@ window.__ModuleLoader__.load({
         transition-timing-function:cubic-bezier(.37,.06,.29,1);
       }
       .dsh-hk-rail[data-drag] {transition:none}
+      .dsh-hk-rail[data-ready] {transition:--dsh-hk-progress .15s cubic-bezier(.37,.06,.29,1)}
       .dsh-hk-range {
         position:absolute;
         inset:0;
@@ -586,7 +786,7 @@ window.__ModuleLoader__.load({
         .dsh-hk-star,.dsh-hk-burst,.dsh-hk-fill [data-layer]::after {display:none;animation:none!important}
         .dsh-hk-rail,.dsh-hk-tick,.dsh-hk-thumb,.dsh-hk-infinity path,.dsh-hk-bolt,.dsh-hk-value {transition:none!important}
         .dsh-hk .dsh-hk-max-notice,.dsh-hk .dsh-hk-glass,
-        .dsh-hk .dsh-hk-stars,.dsh-hk .dsh-hk-trigger-effort,.dsh-hk .dsh-hk-trigger-quick,
+        .dsh-hk .dsh-hk-stars,.dsh-hk .dsh-hk-trigger-effort,
         .dsh-hk .dsh-hk-fill [data-layer]::before {animation:none!important}
         .dsh-hk-rail[data-split] .dsh-hk-fill [data-layer="max"]::before {display:none}
       }
@@ -742,19 +942,45 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function createStars(count, baseDuration, galaxy = false) {
+    function createStars(count, baseDuration) {
       return h('span', { className: 'dsh-hk-stars', 'aria-hidden': true },
         ...Array.from({ length: count }, (_, index) => {
-          const duration = baseDuration * (1 + .29 * Math.sin(4.13 * index + .9));
-          const phase = (index + .65 * Math.sin(index * 7.9) + .5) / count;
+          // Stagger three continuous streams. Each wraps beyond both edges,
+          // including the companion dot, without bunching up after long runs.
+          const stream = index % 3;
+          const duration = baseDuration * [.8, 1, 1.24][stream];
+          const phase = (Math.floor(index / 3) + .19 + .3 * stream + .16 * Math.sin(index * 7.9)) /
+            Math.ceil((count - stream) / 3);
           return h('i', {
             key: index, className: 'dsh-hk-star',
             style: {
-              '--hk-y': `${46 + 36 * Math.sin(index * 8.52 + .63)}%`,
-              '--hk-size': `${galaxy ? [1.8, 2.6, 2.2, 3, 1.7, 2.3][index % 6] : index % 5 === 0 ? 3 : 2}px`,
-              '--hk-opacity': galaxy ? 0.57 + (index % 4) * 0.1 : 0.35 + (index % 4) * 0.14,
-              '--hk-lift': `${(2 + index % 4) * (index % 3 === 0 ? -1 : 1)}px`,
+              '--hk-y': `${45 + 31 * Math.sin(index * 8.52 + .63)}%`,
+              '--hk-size': `${index % 5 === 0 ? 3 : 2}px`,
+              '--hk-opacity': 0.35 + (index % 4) * 0.14,
+              '--hk-lift': `${(1.1 + index % 4 * .6) * (index % 2 ? -1 : 1)}px`,
               '--hk-pair': `${11 + 6 * Math.cos(2.8 * index)}px`,
+              '--hk-duration': `${duration}s`,
+              '--hk-delay': `-${duration * phase}s`,
+            },
+          });
+        }),
+      );
+    }
+
+    function createOrbitStars(count) {
+      return h('span', { className: 'dsh-hk-stars', 'aria-hidden': true },
+        ...Array.from({ length: count }, (_, i) => {
+          // Keep the phase and size stable across renders. Radii scale with
+          // the filled band, so the dots stay round even on narrow panels.
+          const phase = (i + .5 + .45 * Math.cos(2.41 * i)) / count;
+          const duration = 5.1 + (i * 13 % 37) * .155;
+          return h('i', {
+            key: i, className: 'dsh-hk-star',
+            style: {
+              '--hk-rx': `${34.5 + (i * 7 % 17) * .85}cqw`,
+              '--hk-ry': `${22 + (i * 11 % 23) * .82}cqh`,
+              '--hk-size': `${[1.65, 2.35, 2, 2.9, 1.75, 2.5, 2.2][i % 7]}px`,
+              '--hk-opacity': .43 + (i * 5 % 11) * .037,
               '--hk-duration': `${duration}s`,
               '--hk-delay': `-${duration * phase}s`,
             },
@@ -766,7 +992,7 @@ window.__ModuleLoader__.load({
     // CSS drives the motion. Only the burst wrapper needs a new key on each arrival.
     const highStars = createStars(7, 8.4);
     const maxStars = createStars(14, 4.6);
-    const persistentStars = createStars(34, 11.5, true);
+    const persistentStars = createOrbitStars(34);
     const loop = 'M11 7C8.8 4.8 7.3 3 5.2 3a4 4 0 1 0 0 8C9.4 11 12.4 3 16.8 3a4 4 0 1 1 0 8C14.7 11 13.2 9.2 11 7Z';
     const infinityMark = h('svg', { viewBox: '0 0 22 14', className: 'dsh-hk-infinity', 'data-infinity': '', 'aria-hidden': true },
       h('path', { d: loop }), h('path', { d: loop, pathLength: 1 }));
@@ -857,6 +1083,7 @@ window.__ModuleLoader__.load({
     function PanelBody({ model, directory, state, mode, select, locked, reportFailure, team, modelName, showModels, showNative }) {
       const input = useRef(null);
       const rail = useRef(null);
+      const heading = useRef(null);
       const gesture = useRef(null);
       const saving = useRef(false);
       const [submission, setSubmission] = useState(null);
@@ -882,15 +1109,47 @@ window.__ModuleLoader__.load({
       const requestedIndex = submission?.modeChange ? model.ids.indexOf(submission.effort) : -1;
       const savedIndex = requestedIndex >= 0 ? requestedIndex : Math.max(0, model.ids.indexOf(pendingEffort));
       const dragging = !locked && !state.pending && draft?.signature === signature;
+      const hold = dragging ? draft.hold : null;
+      const ready = dragging && draft.ready;
       const index = dragging ? Math.round(draft.position * last) : savedIndex;
       const position = dragging ? draft.position : index / denominator;
       const effort = model.ids[index];
       const name = model.entries.get(effort);
       const effortAttr = effort === persistent ? 'persistent' : caption.has(effort) ? effort : undefined;
       const blocked = locked || state.pending != null;
-      const noticeShowing = maxCue !== null && index === maxIndex;
+      const noticeShowing = !hold && maxCue !== null && index === maxIndex;
 
       useLayoutEffect(() => hasPersistent ? watchOutline(rail.current) : undefined, [hasPersistent]);
+
+      // The two painted indicators and the release gate share a single clock.
+      // Only this gesture can finish its hold. No frame callback runs at rest.
+      useLayoutEffect(() => {
+        if (!hold) return;
+        const title = heading.current;
+        const ink = rail.current?.querySelector('.dsh-hk-infinity path:last-child');
+        let first, frame;
+        function paint(now) {
+          const active = gesture.current;
+          if (active?.hold !== hold || document.visibilityState === 'hidden') return;
+          first ??= now;
+          const charge = Math.min(1, (now - first) / holdMs);
+          title.style.setProperty('--hk-charge', charge);
+          ink?.style.setProperty('--hk-charge', charge);
+          if (charge < 1) {
+            frame = requestAnimationFrame(paint);
+            return;
+          }
+          active.ready = true;
+          active.position = 1;
+          setDraft({ signature, position: 1, ready: true });
+        }
+        frame = requestAnimationFrame(paint);
+        return () => {
+          cancelAnimationFrame(frame);
+          title.style.removeProperty('--hk-charge');
+          ink?.style.removeProperty('--hk-charge');
+        };
+      }, [hold]);
 
       function cancelGesture() {
         const active = gesture.current;
@@ -975,14 +1234,27 @@ window.__ModuleLoader__.load({
             rect.width <= 22 || rect.height <= 0) return null;
         const span = Math.max(1, rect.width - 22);
         const offset = event.clientX - rect.left - 11;
-        const position = Math.min(1, Math.max(0, offset / span));
-        const nearest = Math.round(position * last);
-        const step = span / denominator;
-        const distance = Math.hypot(offset - nearest * step, event.clientY - rect.top - rect.height / 2);
+        const gap = hasPersistent ? Math.min(dockGap, span / denominator) : 0;
+        const nativeSpan = span - gap;
+        const step = nativeSpan / Math.max(1, maxIndex);
+        const dy = event.clientY - rect.top - rect.height / 2;
+        const value = gap && offset > nativeSpan
+          ? maxIndex + Math.min(1, (offset - nativeSpan) / gap)
+          : Math.max(0, Math.min(1, offset / nativeSpan)) * maxIndex;
+        const position = value / denominator;
+        const nearest = Math.round(value);
+        const distance = Math.hypot(offset - (nearest > maxIndex ? span : nearest * step), dy);
         const node = last > 0 && distance <= thumbSize / 2
           ? nearest
           : null;
-        return { position, nearest, node };
+        // Resist the final drag until the hold completes. The moving disc
+        // stays joined to the dock without painting an enabled infinity.
+        const reach = Math.min(thumbSize * .42, gap * .32);
+        const inDock = hasPersistent && offset >= span - reach && Math.abs(dy) <= rect.height * 1.5;
+        const dragPosition = hasPersistent && !mode && offset > nativeSpan
+          ? (maxIndex + .47 * Math.min(1, (offset - nativeSpan) / (gap - reach))) / denominator
+          : position;
+        return { position, dragPosition, nearest, node, inDock };
       }
 
       function start(event) {
@@ -1014,19 +1286,24 @@ window.__ModuleLoader__.load({
         }
         if (active.id !== event.pointerId || active.type !== event.pointerType || active.signature !== signature || blocked) return;
         const point = pointAt(event);
-        if (!point || (active.dragging && active.position === point.position)) return;
+        if (!point) { cancelGesture(); return; }
         if (!active.dragging) {
           if (Math.abs(event.clientX - active.startX) < 3) return;
           active.dragging = true;
           setNodeTravel(false);
           focusFromPointer();
         }
-        const { position: nextPosition } = point;
+        const charging = !mode && point.inDock;
+        if (charging && active.hold) return;
+        const nextPosition = point.dragPosition;
+        if (active.position === nextPosition && !active.hold && !charging) return;
+        active.hold = charging ? {} : null;
+        active.ready = false;
         if (active.position !== nextPosition) {
           pendingMax.current = nextPosition === maxIndex / denominator;
         }
         active.position = nextPosition;
-        setDraft({ signature, position: nextPosition });
+        setDraft({ signature, position: nextPosition, hold: active.hold });
       }
 
       function finish(event, accept) {
@@ -1048,6 +1325,11 @@ window.__ModuleLoader__.load({
           }
           return;
         }
+        if (hasPersistent && !mode && nearest === last && (!active.ready || !point.inDock)) {
+          pendingMax.current = false;
+          setMaxCue(null);
+          return;
+        }
         const cueAtMax = active.position !== maxIndex / denominator || pendingMax.current;
         pendingMax.current = false;
         void commit(nearest, false, cueAtMax);
@@ -1060,20 +1342,22 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', null,
-        h('div', { className: 'dsh-hk-head', 'data-effort': effortAttr },
+        h('div', { className: 'dsh-hk-head', 'data-effort': hold ? 'persistent' : effortAttr,
+          'data-holding': hold ? '' : undefined, 'data-ready': ready ? '' : undefined },
           team,
           h('div', { className: 'dsh-hk-meta' },
-            h('strong', { className: 'dsh-hk-value', 'aria-hidden': true }, name),
+            h('strong', { ref: heading, className: 'dsh-hk-value', 'aria-hidden': true }, hold ? '持续' : name),
             h('button', {
               type: 'button', className: 'dsh-hk-model-name', 'data-dsh-hk-model': '',
               title: modelName, 'aria-label': `切换模型，当前 ${modelName}`, onClick: showModels,
-            }, noticeShowing ? h('span', { key: maxCue, className: 'dsh-hk-max-notice', 'aria-hidden': true }, maxNotice) : `${modelName} ›`),
-            h('span', { className: 'dsh-hk-announcement', role: 'status' }, noticeShowing ? maxNotice : ''),
+            }, hold ? holdHint : noticeShowing ? h('span', { key: maxCue, className: 'dsh-hk-max-notice', 'aria-hidden': true }, maxNotice) : `${modelName} ›`),
+            h('span', { className: 'dsh-hk-announcement', role: 'status' }, hold ? holdHint : noticeShowing ? maxNotice : ''),
           ),
           h(NativeStyleButton, { onClick: showNative }),
         ),
         h('div', {
           ref: rail, className: 'dsh-hk-rail', 'data-effort': effortAttr,
+          'data-holding': hold ? '' : undefined, 'data-ready': ready ? '' : undefined,
           'data-with-dock': hasPersistent ? '' : undefined,
           'data-thumb-hover': !blocked && hoveredNode === index ? '' : undefined,
           title: hasPersistent && (hoveredNode === last || effort === persistent) ? modeHint : undefined,
@@ -1098,7 +1382,7 @@ window.__ModuleLoader__.load({
             ...model.ids.map((id, stop) => id === persistent ? null : h('i', {
               key: id ?? 'provider-default', className: 'dsh-hk-tick', 'aria-hidden': true,
               'data-hovered': !blocked && stop === hoveredNode ? '' : undefined,
-              style: { '--hk-stop': stop / denominator },
+              style: { '--hk-stop': stop / Math.max(1, maxIndex) },
             })),
             h('span', { className: 'dsh-hk-fill' },
               h('span', { 'data-layer': 'high' }, highStop >= 0 && highStars),
@@ -1149,6 +1433,7 @@ window.__ModuleLoader__.load({
       const listedChild = useSessions(snapshot => snapshot.byId[sessionId]?.origin === 'subagent');
       const allowed = available && !addressedChild && !listedChild;
       const mode = useSyncExternalStore(props.persistence.subscribe, props.persistence.getSnapshot);
+      const queryResult = props.useChat?.(lastQuery);
       const teamEnabled = useProjection('agentTeam', value => value?.enabled);
       const needsDisableConfirmation = useProjection('modelSelection', value => value == null ? undefined : value.lastUsed !== null);
       const model = useMemo(() => getModel(state, mode), [state, mode]);
@@ -1376,9 +1661,7 @@ window.__ModuleLoader__.load({
       function triggerContents(effortLabel) {
         const continuous = mode && effortLabel === '持续';
         return [
-          continuous ? h('svg', { key: 'bolt', viewBox: '0 0 20 20', className: 'dsh-hk-trigger-quick', 'aria-hidden': true },
-            h('path', { d: 'M11 1.5H8.9a1.5 1.5 0 0 0-1.2.6L2.8 11a1 1 0 0 0 .9 1.5h4.1l-.9 4.8c-.2 1.1 1 1.5 1.7.8l8-9.3a1 1 0 0 0-.8-1.7h-4.7l1.1-4.2c.2-.8-.3-1.4-1.2-1.4Z' }))
-            : h('span', { key: 'compact', className: 'dsh-hk-compact', 'aria-hidden': true }, '◈'),
+          !continuous && h('span', { key: 'compact', className: 'dsh-hk-compact', 'aria-hidden': true }, '◈'),
           h('span', { key: 'model', className: 'dsh-hk-trigger-name' }, modelName),
           (model || continuous) && h('span', { key: 'effort', className: 'dsh-hk-trigger-effort' }, effortLabel),
           !continuous && h(Mark, { key: 'chevron' }),
@@ -1389,7 +1672,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'dsh-hk dsh-hk-seat' },
         h('button', {
           ref: trigger, type: 'button', className: 'dsh-hk-trigger', 'data-dsh-hk-trigger': '',
-          'data-persistent': mode ? '' : undefined, title: mode ? modeHint : undefined,
+          'data-persistent': mode ? '' : undefined, title: queryResult || (mode ? modeHint : undefined),
           'aria-haspopup': 'dialog', 'aria-expanded': open, 'aria-controls': open ? dialogId : undefined,
           'aria-label': triggerLabel ? `${modelName} ${triggerLabel}` : modelName,
           disabled: props.locked && !open,
@@ -1440,6 +1723,16 @@ window.__ModuleLoader__.load({
         let commands;
         const watchers = new Set();
         const refreshModes = () => { for (const refresh of watchers) void refresh(); };
+        // Claim just our own clock/review notices in the Chat projection. Do
+        // not filter their text, change the request, or touch other views.
+        ctx.inject(['uiConversation'], scope => {
+          scope.uiConversation.events?.register?.({
+            kind: 'dsh-huakuai-context', target: 'chat',
+            match: event => event.type === 'user/message' && event.data?.source?.kind === 'dsh-huakuai'
+              ? { id: String(event.seq), role: 'start', exclusive: true } : null,
+            start: () => null, update: () => null, buildViewNode: () => null,
+          });
+        });
         ctx.inject(['remote', 'remote.commands'], scope => {
           scope.effect(() => {
             commands = scope.remote.commands;
@@ -1448,10 +1741,53 @@ window.__ModuleLoader__.load({
             return () => {
               window.removeEventListener('focus', refreshModes);
               commands = undefined;
+              refreshModes();
             };
           }, 'dsh-huakuai: persistent mode commands');
           scope.remote.$on?.('commands/change', refreshModes);
         });
+        // Ask for the read-only command descriptor on entry and invalidation,
+        // never execute /status or poll the host from the display clock.
+        function watchWork(sessionId, notify) {
+          let revision = 0;
+          let disarmed = false;
+          async function refresh() {
+            const request = ++revision;
+            const service = commands;
+            if (!active || disarmed || !service || ctx.sessions.subagentAddress(sessionId) !== undefined) {
+              notify(false);
+              return;
+            }
+            try {
+              const response = await service.list(sessionId);
+              if (!active || service !== commands || request !== revision) return;
+              const mode = response?.ok && Array.isArray(response.value) ? commandMode(response.value) : null;
+              // Enabling midway arms the next human turn, not this one.
+              if (mode === false) disarmed = true;
+              notify(mode === true);
+            } catch {
+              if (active && request === revision) notify(false);
+            }
+          }
+          watchers.add(refresh);
+          void refresh();
+          return () => {
+            revision++;
+            watchers.delete(refresh);
+          };
+        }
+        ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
+          name: 'conversation.chat.commandview', key: 'persistent',
+        }, PersistentReceipt));
+        // The built-in Chat module declares commandview after its prompt row.
+        ctx.slots.inject('conversation.chat.commandview', () => mountPromptView(ctx.slots));
+        ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+          name: 'tool.call.toolview', key: 'persistent_check',
+        }, PersistentCheck));
+        ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+          name: 'conversation.input.dock', id: 'dsh-huakuai.work', order: 30,
+          inject: () => ({ watchWork }),
+        }, WorkDock));
         const writingSessions = new Set();
         ctx.inject(['remote', 'remote.llm'], scope => {
           scope.effect(() => {
@@ -1537,8 +1873,7 @@ window.__ModuleLoader__.load({
                 try {
                   const response = await commands.list(sessionId);
                   if (serial !== revision || !canUse() || !response?.ok || !Array.isArray(response.value)) return null;
-                  const id = response.value.find(item => item?.name === 'persistent')?.definitionId;
-                  const actual = id === 'dsh-huakuai.persistent.on' ? true : id === 'dsh-huakuai.persistent.off' ? false : null;
+                  const actual = commandMode(response.value);
                   if (actual !== mode) {
                     mode = actual;
                     for (const listener of listeners) listener();
