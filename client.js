@@ -49,7 +49,7 @@ window.__ModuleLoader__.load({
       const node = chat.legacy?.nodes?.at(-1);
       if (node?.kind !== 'command' || node.name !== 'persistent' || node.outcome?.kind !== 'success') return;
       const action = node.args?.trim().split(/\s+/, 1)[0];
-      if (action === 'status' || action === 'budget' || action === '') return node.outcome.text;
+      if (action === 'status' || action === 'budget') return node.outcome.text;
     }
 
     function PersistentCheck({ block, phase, inspect }) {
@@ -86,12 +86,32 @@ window.__ModuleLoader__.load({
     function activeStart(chat) {
       const timeline = chat.timeline;
       const id = timeline?.turnOrder?.at(-1);
-      const turn = timeline?.turns?.get(id);
+      const turn = timeline?.turns?.get?.(id);
       if (!turn || turn.end || !Number.isFinite(turn.start?.time)) return null;
       // Only human turns start this plugin. Never inspect message bodies.
       const first = chat.locations?.getStep?.(id, 1);
-      if (!first?.some(key => ['user', 'steering'].includes(chat.nodes.get(key)?.kind))) return null;
+      if (!Array.isArray(first) || !first.some(key => ['user', 'steering'].includes(chat.nodes?.get?.(key)?.kind))) return null;
       return turn.start.time;
+    }
+
+    // Only inspect this plugin's live calls in the current turn. Settled
+    // results, streaming argument fragments and other tools cannot set this.
+    function resting(chat) {
+      const turn = chat.timeline?.turnOrder?.at(-1);
+      const calls = chat.legacy?.runningCalls;
+      if (!Number.isInteger(turn) || !Array.isArray(calls)) return false;
+      function isWait(call, depth) {
+        if (!call || call.turn !== turn || call.kind || call.phase !== 'start') return false;
+        if (call.name !== 'persistent_check') {
+          return depth < 4 && Array.isArray(call.subCalls) && call.subCalls.some(item => isWait(item, depth + 1));
+        }
+        if (typeof call.argsRaw !== 'string' || call.argsRaw.length > 16384) return false;
+        try {
+          const args = JSON.parse(call.argsRaw);
+          return args?.action === 'wait' && Number.isInteger(args.seconds) && args.seconds > 0 && args.seconds <= 43200;
+        } catch { return false; }
+      }
+      return calls.some(item => isWait(item, 0));
     }
 
     function elapsedLabel(seconds) {
@@ -100,7 +120,7 @@ window.__ModuleLoader__.load({
       return (hours ? hours + '小时' : '') + Math.floor(seconds / 60) % 60 + '分' + seconds % 60 + '秒';
     }
 
-    function WorkPill({ start }) {
+    function WorkPill({ start, waiting }) {
       const [seconds, setSeconds] = useState(() => Math.max(0, Math.floor((Date.now() - start) / 1000)));
       useEffect(() => {
         let timer;
@@ -120,20 +140,21 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'dsh-hk dsh-hk-work', 'data-dsh-hk-work': '', role: 'status' },
         h('svg', { viewBox: '0 0 22 14', 'aria-hidden': true, focusable: false },
           h('path', { d: loop }), h('path', { d: loop, pathLength: 100 })),
-        h('span', null, '处理中'),
+        h('span', null, waiting ? '等待中' : '处理中'),
         h('span', { role: 'timer', 'aria-live': 'off' }, elapsedLabel(seconds)));
     }
 
-    function WorkTurn({ sessionId, watchWork, start, paused }) {
+    function WorkTurn({ sessionId, watchWork, start, paused, waiting }) {
       const [enabled, setEnabled] = useState(false);
       useEffect(() => watchWork(sessionId, setEnabled), [sessionId, watchWork]);
-      return enabled && !paused ? h(WorkPill, { start }) : null;
+      return enabled && !paused ? h(WorkPill, { start, waiting }) : null;
     }
 
     function RunningWork({ sessionId, useChat, useSessionStatus, watchWork }) {
       const start = useChat(activeStart);
+      const waiting = useChat(resting);
       const paused = useSessionStatus?.(snapshot => !!snapshot.get(sessionId)?.pendingInteraction);
-      return start === null ? null : h(WorkTurn, { key: start, sessionId, start, watchWork, paused });
+      return start === null ? null : h(WorkTurn, { key: start, sessionId, start, watchWork, paused, waiting });
     }
 
     function WorkDock(props) {
