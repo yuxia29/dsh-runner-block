@@ -1,6 +1,6 @@
 {
   "name": "dsh-huakuai",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "DeepSeek Harness 推理滑块，支持持续执行、按需续期、压缩恢复和可中断等待",
   "license": "MIT",
   "keywords": ["dsh-plugin", "deepseek-harness"],

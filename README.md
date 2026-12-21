@@ -1,10 +1,16 @@
-# DSH 推理滑块 1.5.1
+# DSH 推理滑块 1.5.2
 
 适配 [DeepSeek Harness Desktop 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)。在标准模式的主会话中，把推理滑块拖到 **∞**，按住约 1 秒，等变色完成后松手，即可开启持续模式。
 
-1.5.1 提高了拖动时滑块跟随指针的速度，保留光带、粒子和长按切档的效果。执行中询问进度后，插件会保留待办和下次检查时间。监看任务唤醒后，会核对检查工具和目标。原有审批规则、24 小时预算及 12 小时按需续期保持不变。
+1.5.2 减少了持续任务中敏感信息的重复传递。保留 1.5.1 的拖动流畅度、动画、审批规则、24 小时预算和 12 小时按需续期。
 
-[下载安装包](https://github.com/yuxia29/dsh-runner-block/releases/download/v1.5.1/dsh-huakuai-1.5.1.tgz) · [版本说明和校验值](https://github.com/yuxia29/dsh-runner-block/releases/tag/v1.5.1)
+[下载安装包](https://github.com/yuxia29/dsh-runner-block/releases/download/v1.5.2/dsh-huakuai-1.5.2.tgz) · [版本说明和校验值](https://github.com/yuxia29/dsh-runner-block/releases/tag/v1.5.2)
+
+## 持续任务中的隐私保护
+
+- 1.5.1 会把模型写入检查点和等待原因的内容带入后续提示。1.5.2 在保存前逐字段检查。匹配到常见凭证、带认证信息的链接、邮箱、部分手机号或身份号码、用户主目录等特征时，用 `[已省略敏感内容]` 替代整个字段。其他字段仍可用于自动复核、补充要求和压缩恢复。
+- 监看工具名和目标标识用于精确匹配。若含疑似敏感信息或内部控制字符，插件会拒绝本次设置，保留原计划。请使用查询参数中已有的公开编号或不含个人信息的文件名。
+- **请勿把真实凭证或个人信息写入任务记录。** 规则可能漏检或误判。插件只处理自己新增的记录。DSH 在调用插件之前已接收[原始工具参数](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/core/tools/src/contracts.ts#L63-L70)，历史记录、用户消息和其他工具的输出仍由宿主管理，相关上下文可能发给所选模型。升级不会清理历史或撤回已发送的内容。
 
 ## 运行提示
 
@@ -58,7 +64,7 @@
 
 默认切换模型、提供商或原生档位会关闭持续模式。可选的插件配置 `persistent_models` 为数组，每项指定 `provider`、`model`、`budget_seconds`，可选 `refresh_interval_seconds`、`reasoning_effort`、`reminder_interval_seconds`、`after_user_or_tool_output`、`instructions` 和包含 `{{ deadline }}` 的 `deadline_template`。独立模型配置未指定续期间隔时为固定预算。只有同一提供商下两个模型均明确配置且原生档位匹配时才保留持续模式。切入固定预算时从本轮原始起点计算。随包不修改任何正式配置。
 
-新安装可在 DSH 插件管理中选择本版 `.tgz` 文件或包含 `package.json` 的插件目录。若原先用本地目录安装 1.5.0，请先备份该目录，再一并更新 `client.js`、`index.js` 和 `package.json`。`cordis.patch.yml` 保持不变。回退到 [1.5.0](https://github.com/yuxia29/dsh-runner-block/releases/tag/v1.5.0) 时，一并恢复这三个文件。安装包不含第三方运行依赖或安装脚本。
+新安装可在 DSH 插件管理中选择本版 `.tgz` 文件或包含 `package.json` 的插件目录。若原先用本地目录安装 1.5.1，请先备份该目录，再一并更新 `index.js` 和 `package.json`。`client.js` 和 `cordis.patch.yml` 保持不变。回退到 [1.5.1](https://github.com/yuxia29/dsh-runner-block/releases/tag/v1.5.1) 时，一并恢复这两个文件，回退后将失去上述隐私保护。安装包不含第三方运行依赖或安装脚本。
 
 本版使用 rc.4 的隔离 Web 宿主和离线模拟模型测试。保留 0.3.0-rc.3、0.3.0-rc.2、0.3.0-rc.1 和 0.2.2-rc.5 的兼容声明，未逐版重测。插件保留 DSH 原生 [`/goal`](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/goal/command-goal/README.zh.md) 命令的独立行为。
 
