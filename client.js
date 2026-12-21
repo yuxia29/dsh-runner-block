@@ -147,7 +147,7 @@ window.__ModuleLoader__.load({
     function WorkTurn({ sessionId, watchWork, start, paused, waiting }) {
       const [enabled, setEnabled] = useState(false);
       useEffect(() => watchWork(sessionId, setEnabled), [sessionId, watchWork]);
-      return enabled && !paused ? h(WorkPill, { start, waiting }) : null;
+      return enabled && !paused ? h(WorkPill, { start, waiting: waiting || enabled === 'resting' }) : null;
     }
 
     function RunningWork({ sessionId, useChat, useSessionStatus, watchWork }) {
@@ -163,9 +163,9 @@ window.__ModuleLoader__.load({
       return h(RunningWork, { ...props, key: sessionId });
     }
 
-    function commandMode(entries) {
+    function commandPhase(entries) {
       const id = entries.find(item => item?.name === 'persistent')?.definitionId;
-      return id === 'dsh-huakuai.persistent.on' ? true : id === 'dsh-huakuai.persistent.off' ? false : null;
+      return typeof id === 'string' ? /^dsh-huakuai\.persistent\.(armed|on|resting|off)$/.exec(id)?.[1] : undefined;
     }
 
     // Uniform angles slow the horizontal motion through both turns. Share one
@@ -585,6 +585,10 @@ window.__ModuleLoader__.load({
       }
       .dsh-hk-fill [data-layer="persistent"] {
         opacity:var(--hk-persistent-mix);
+        /* Clip an orbit of constant width inside the growing fill. Rebuilding
+           34 container-relative animation paths for every pixel stalls drags. */
+        right:auto;
+        width:calc(100cqw - 11px);
         background:
           radial-gradient(ellipse 39% 170% at 75% 100%,#210942a0,transparent 86%),
           linear-gradient(107deg,#30195c,#432875 39%,#45266e 70%,#492978);
@@ -629,6 +633,17 @@ window.__ModuleLoader__.load({
         position:absolute;
         inset:0;
         overflow:hidden;
+        /* The particles never read the live slider value. Stop it and its
+           derived variables here, before the 55 animated descendants. */
+        --dsh-hk-progress:initial;
+        --hk-step:initial;
+        --hk-thumb-x:initial;
+        --hk-high-mix:initial;
+        --hk-max-mix:initial;
+        --hk-persistent-mix:initial;
+      }
+      .dsh-hk-rail[data-drag]:not([data-effort="persistent"]) [data-layer="persistent"] .dsh-hk-stars {
+        content-visibility:hidden;
       }
       .dsh-hk-star {
         position:absolute;
@@ -1106,6 +1121,7 @@ window.__ModuleLoader__.load({
       const rail = useRef(null);
       const heading = useRef(null);
       const gesture = useRef(null);
+      const paintedDrag = useRef(false);
       const saving = useRef(false);
       const [submission, setSubmission] = useState(null);
       const [pointerFocus, setPointerFocus] = useState(false);
@@ -1132,8 +1148,8 @@ window.__ModuleLoader__.load({
       const dragging = !locked && !state.pending && draft?.signature === signature;
       const hold = dragging ? draft.hold : null;
       const ready = dragging && draft.ready;
-      const index = dragging ? Math.round(draft.position * last) : savedIndex;
-      const position = dragging ? draft.position : index / denominator;
+      const position = dragging ? gesture.current?.position ?? draft.position : savedIndex / denominator;
+      const index = dragging ? Math.round(position * last) : savedIndex;
       const effort = model.ids[index];
       const name = model.entries.get(effort);
       const effortAttr = effort === persistent ? 'persistent' : caption.has(effort) ? effort : undefined;
@@ -1141,6 +1157,13 @@ window.__ModuleLoader__.load({
       const noticeShowing = !hold && maxCue !== null && index === maxIndex;
 
       useLayoutEffect(() => hasPersistent ? watchOutline(rail.current) : undefined, [hasPersistent]);
+      // React may see identical start/end values after a cancelled drag. Always
+      // hand the inline style back to the confirmed state in that case too.
+      useLayoutEffect(() => {
+        if (dragging || !paintedDrag.current) return;
+        paintedDrag.current = false;
+        rail.current?.style.setProperty(progressProperty, position);
+      }, [dragging, position]);
 
       // The two painted indicators and the release gate share a single clock.
       // Only this gesture can finish its hold. No frame callback runs at rest.
@@ -1187,9 +1210,17 @@ window.__ModuleLoader__.load({
       }, [blocked, signature]);
       useEffect(() => {
         const visibilityChanged = () => { if (document.visibilityState === 'hidden') cancelGesture(); };
+        const invalidate = () => { if (gesture.current) gesture.current.rect = null; };
+        const resize = window.ResizeObserver && new window.ResizeObserver(invalidate);
+        if (rail.current) resize?.observe(rail.current);
+        window.addEventListener('resize', invalidate);
+        window.addEventListener('scroll', invalidate, true);
         window.addEventListener('blur', cancelGesture);
         document.addEventListener('visibilitychange', visibilityChanged);
         return () => {
+          resize?.disconnect();
+          window.removeEventListener('resize', invalidate);
+          window.removeEventListener('scroll', invalidate, true);
           window.removeEventListener('blur', cancelGesture);
           document.removeEventListener('visibilitychange', visibilityChanged);
         };
@@ -1207,7 +1238,9 @@ window.__ModuleLoader__.load({
         setMaxCue(++cueSequence.current);
       }
 
-      useLayoutEffect(showMaxAtArrival, [position, effort, dragging]);
+      // Departing and returning within Max can have the same React position
+      // because intermediate sub-step changes are painted directly.
+      useLayoutEffect(showMaxAtArrival, [position, effort, dragging, draft]);
 
       useEffect(() => {
         if (index !== maxIndex) setMaxCue(null);
@@ -1249,8 +1282,9 @@ window.__ModuleLoader__.load({
         }
       }
 
-      function pointAt(event) {
-        const rect = event.currentTarget.getBoundingClientRect();
+      function pointAt(event, active) {
+        const rect = active?.rect ?? event.currentTarget.getBoundingClientRect();
+        if (active) active.rect = rect;
         if (![event.clientX, event.clientY, rect.left, rect.top, rect.width, rect.height].every(Number.isFinite) ||
             rect.width <= 22 || rect.height <= 0) return null;
         const span = Math.max(1, rect.width - 22);
@@ -1275,7 +1309,7 @@ window.__ModuleLoader__.load({
         const dragPosition = hasPersistent && !mode && offset > nativeSpan
           ? (maxIndex + .47 * Math.min(1, (offset - nativeSpan) / (gap - reach))) / denominator
           : position;
-        return { position, dragPosition, nearest, node, inDock };
+        return { position, dragPosition, nearest, node, inDock, rect };
       }
 
       function start(event) {
@@ -1287,7 +1321,7 @@ window.__ModuleLoader__.load({
         try { event.currentTarget.setPointerCapture(event.pointerId); } catch { return; }
         gesture.current = {
           id: event.pointerId, type: event.pointerType, target: event.currentTarget, signature, startX: event.clientX,
-          position, node: point.node, dragging: false,
+          position, node: point.node, rect: point.rect, dragging: false,
         };
         pendingMax.current = false;
         setHoveredNode(null);
@@ -1306,7 +1340,7 @@ window.__ModuleLoader__.load({
           return;
         }
         if (active.id !== event.pointerId || active.type !== event.pointerType || active.signature !== signature || blocked) return;
-        const point = pointAt(event);
+        const point = pointAt(event, active);
         if (!point) { cancelGesture(); return; }
         if (!active.dragging) {
           if (Math.abs(event.clientX - active.startX) < 3) return;
@@ -1318,12 +1352,22 @@ window.__ModuleLoader__.load({
         if (charging && active.hold) return;
         const nextPosition = point.dragPosition;
         if (active.position === nextPosition && !active.hold && !charging) return;
+        // Native pointer events already track the display clock. Within one
+        // level the only change is the shared fill/thumb position. Update it
+        // before paint without queuing a React render or a second frame.
+        const continuous = dragging && !active.hold && !charging && !hold && !ready &&
+          Math.round(nextPosition * last) === index && nextPosition !== maxIndex / denominator;
         active.hold = charging ? {} : null;
         active.ready = false;
         if (active.position !== nextPosition) {
           pendingMax.current = nextPosition === maxIndex / denominator;
         }
         active.position = nextPosition;
+        if (dragging && !ready && rail.current) {
+          paintedDrag.current = true;
+          rail.current.style.setProperty(progressProperty, nextPosition);
+          if (continuous) return;
+        }
         setDraft({ signature, position: nextPosition, hold: active.hold });
       }
 
@@ -1771,21 +1815,18 @@ window.__ModuleLoader__.load({
         // never execute /status or poll the host from the display clock.
         function watchWork(sessionId, notify) {
           let revision = 0;
-          let disarmed = false;
           async function refresh() {
             const request = ++revision;
             const service = commands;
-            if (!active || disarmed || !service || ctx.sessions.subagentAddress(sessionId) !== undefined) {
+            if (!active || !service || ctx.sessions.subagentAddress(sessionId) !== undefined) {
               notify(false);
               return;
             }
             try {
               const response = await service.list(sessionId);
               if (!active || service !== commands || request !== revision) return;
-              const mode = response?.ok && Array.isArray(response.value) ? commandMode(response.value) : null;
-              // Enabling midway arms the next human turn, not this one.
-              if (mode === false) disarmed = true;
-              notify(mode === true);
+              const phase = response?.ok && Array.isArray(response.value) ? commandPhase(response.value) : null;
+              notify(phase === 'resting' ? 'resting' : phase === 'on');
             } catch {
               if (active && request === revision) notify(false);
             }
@@ -1890,19 +1931,20 @@ window.__ModuleLoader__.load({
               }
               async function refresh() {
                 const serial = ++revision;
-                if (!commands || !canUse()) return null;
+                let actual = null;
                 try {
-                  const response = await commands.list(sessionId);
-                  if (serial !== revision || !canUse() || !response?.ok || !Array.isArray(response.value)) return null;
-                  const actual = commandMode(response.value);
-                  if (actual !== mode) {
-                    mode = actual;
-                    for (const listener of listeners) listener();
+                  const response = canUse() && await commands?.list(sessionId);
+                  if (response?.ok && Array.isArray(response.value)) {
+                    const phase = commandPhase(response.value);
+                    if (phase) actual = phase !== 'off';
                   }
-                  return mode;
-                } catch {
-                  return null;
+                } catch { /* A failed read cannot confirm the last known mode. */ }
+                if (serial !== revision || !canUse()) return null;
+                if (actual !== mode) {
+                  mode = actual;
+                  for (const listener of listeners) listener();
                 }
+                return mode;
               }
               const persistence = {
                 refresh,
