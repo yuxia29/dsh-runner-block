@@ -173,7 +173,7 @@ window.__ModuleLoader__.load({
     const orbitFrames = Array.from({ length: 49 }, (_, i) => {
       const angle = (i % 48) * Math.PI / 24;
       const x = Math.cos(angle).toFixed(6), y = Math.sin(angle).toFixed(6);
-      return `${(100 * i / 48).toFixed(5)}% {transform:translate(calc(var(--hk-rx) * ${x}),calc(var(--hk-ry) * ${y}))}`;
+      return `${(100 * i / 48).toFixed(5)}% {translate:calc(var(--hk-rx) * ${x}) calc(var(--hk-ry) * ${y})}`;
     }).join('\n');
 
     const styles = `
@@ -533,9 +533,10 @@ window.__ModuleLoader__.load({
           + var(--hk-gap) * max(0,var(--hk-step) - var(--hk-max-stop)));
         --hk-persistent-mix:clamp(0,calc((var(--hk-step) - var(--hk-max-stop) - .62) / .38),1);
         --hk-thumb-size:${thumbSize}px;
-        --hk-high-mix:clamp(0,min(
-          calc(var(--hk-step) - var(--hk-high-stop) + 1),
-          calc(var(--hk-high-stop) - var(--hk-step) + 1)),1);
+        /* Start gathering dots as soon as the thumb is drawn toward infinity.
+           The violet background still follows the original activation gate. */
+        --hk-orbit-mix:clamp(0,calc((var(--hk-step) - var(--hk-max-stop) - .035) * 3.6),1);
+        --hk-flow-mix:calc(1 - var(--hk-orbit-mix));
         --hk-max-mix:clamp(0,calc(var(--hk-step) - var(--hk-max-stop) + 1),1);
         transition:--dsh-hk-progress 100ms ease-out;
       }
@@ -570,40 +571,65 @@ window.__ModuleLoader__.load({
         z-index:1;
         width:var(--hk-thumb-x);
         overflow:hidden;
-        background:#008aff;
+        background:#0085ff;
         opacity:clamp(0,calc(var(--dsh-hk-progress) * 60),1);
       }
-      .dsh-hk-fill [data-layer] {position:absolute;inset:0}
-      .dsh-hk-fill [data-layer="high"] {
-        opacity:var(--hk-high-mix);
-        background:linear-gradient(96deg,#008aff,#0889ff 72%,#0584ff);
+      .dsh-hk-fill [data-layer] {position:absolute;inset:0 auto 0 0;width:calc(100cqw - 11px)}
+      /* The fill clips a fixed field. Dragging reveals the same dots on the
+         same paths, even when the number of native stops changes. */
+      /* Only the native stream ends at Max. Both gradient layers must extend
+         to the dock while the circular thumb separates on the way back. */
+      .dsh-hk-rail[data-with-dock] .dsh-hk-fill [data-layer="flow"] {
+        width:calc(100cqw - 11px - min(${dockGap}px,(100cqw - 22px) / var(--hk-steps)));
       }
+      .dsh-hk-fill [data-layer="flow"] {opacity:var(--hk-flow-mix)}
       .dsh-hk-fill [data-layer="max"] {
         opacity:var(--hk-max-mix);
-        background:radial-gradient(ellipse 45% 180% at 55% 12%,#d6a7ff6e,transparent 90%),
-          linear-gradient(103deg,#183fc9,#514eea 32%,#ab72ff 58%,#8e52ff 80%,#7145ef);
+        background:radial-gradient(ellipse 60% 225% at 70% 115%,#7529dc8c,transparent),
+          linear-gradient(102deg,#3061ff,#3f31e6 35%,#641ace 73%,#6239e4);
+      }
+      .dsh-hk-fill [data-layer="max"]::before,.dsh-hk-fill [data-layer="max"]::after,
+      .dsh-hk-fill [data-layer="persistent"]::before {
+        content:"";position:absolute;inset:-110% -20%;pointer-events:none;
+      }
+      .dsh-hk-fill [data-layer="max"]::before {
+        background:radial-gradient(ellipse 40% 68% at 50% 50%,#b4c5ffce,#8898ff9e 50%,transparent);
+        animation:dsh-hk-sky 10.4s -2.3s infinite ease-in-out;
+      }
+      .dsh-hk-fill [data-layer="max"]::after {
+        background:radial-gradient(ellipse 32% 75% at 50% 50%,#c897ffdc,#a459ff9c 46%,transparent);
+        animation:dsh-hk-sheen 8.6s -1.2s infinite ease-in-out;
+      }
+      @keyframes dsh-hk-sky {
+        0%,100% {transform:translate(-43%,7%);opacity:.22}
+        34% {transform:translate(-26%,-9%);opacity:.92}
+        60% {transform:translate(-12%,5%);opacity:.85}
+        84% {transform:translate(-41%,18%);opacity:.36}
+      }
+      @keyframes dsh-hk-sheen {
+        0%,100% {transform:translate(36%,13%);opacity:.9}
+        32% {transform:translate(6%,-13%);opacity:.77}
+        58% {transform:translate(19%,-22%);opacity:.35}
+        83% {transform:translate(29%,6%);opacity:.87}
       }
       .dsh-hk-fill [data-layer="persistent"] {
         opacity:var(--hk-persistent-mix);
-        /* Clip an orbit of constant width inside the growing fill. Rebuilding
-           34 container-relative animation paths for every pixel stalls drags. */
-        right:auto;
-        width:calc(100cqw - 11px);
-        background:
-          radial-gradient(ellipse 39% 170% at 75% 100%,#210942a0,transparent 86%),
-          linear-gradient(107deg,#30195c,#432875 39%,#45266e 70%,#492978);
+        background:radial-gradient(ellipse 39% 203% at 47% 100%,#9051e66a,transparent 90%),
+          linear-gradient(105deg,#482c71,#34155b 65%,#4a2b73);
       }
       .dsh-hk-fill [data-layer="persistent"]::before {
-        content:"";position:absolute;inset:-58% 0;
-        background:radial-gradient(ellipse 37% 85% at 50% 55%,#c091f179,transparent);
-        animation:dsh-hk-glow 4.7s infinite alternate ease-in-out;
+        background:radial-gradient(ellipse 36% 74% at 50% 50%,#bf9af5ad,#ae88df6d 56%,transparent);
+        animation:dsh-hk-glow 10.1s -1s infinite ease-in-out;
       }
       @keyframes dsh-hk-glow {
-        from {transform:translate(-36%,22%)}
-        to {transform:translate(34%,-15%)}
+        0%,100% {transform:translate(-9%,23%);opacity:.52}
+        26% {transform:translate(6%,8%);opacity:.93}
+        47% {transform:translate(-12%,0);opacity:.94}
+        74% {transform:translate(-30%,-17%);opacity:.52}
+        89% {transform:translate(-17%,-21%);opacity:.48}
       }
       .dsh-hk-rail[data-fused] .dsh-hk-fill [data-layer="persistent"]::after,
-      .dsh-hk-rail[data-split] .dsh-hk-fill [data-layer="max"]::before {
+      .dsh-hk-rail[data-split] .dsh-hk-fill [data-layer="flow"]::after {
         content:"";position:absolute;inset:0;
         background:linear-gradient(106deg,transparent 31%,#b885ff3d 42%,#fff3ff83 50%,#ead1ff29 57%,transparent 72%);
         animation:dsh-hk-wave .36s ease-out both;
@@ -630,82 +656,83 @@ window.__ModuleLoader__.load({
       }
       .dsh-hk-rail[data-ready] .dsh-hk-infinity path:last-child {transition:none}
       .dsh-hk-stars {
-        position:absolute;
-        inset:0;
-        overflow:hidden;
-        /* The particles never read the live slider value. Stop it and its
-           derived variables here, before the 55 animated descendants. */
+        position:absolute;inset:0;container-type:size;
+        pointer-events:none;
+        /* Do not propagate live pointer coordinates into the animated dots. */
         --dsh-hk-progress:initial;
         --hk-step:initial;
         --hk-thumb-x:initial;
-        --hk-high-mix:initial;
+        --hk-flow-mix:initial;
         --hk-max-mix:initial;
+        --hk-orbit-mix:initial;
         --hk-persistent-mix:initial;
       }
-      .dsh-hk-rail[data-drag]:not([data-effort="persistent"]) [data-layer="persistent"] .dsh-hk-stars {
-        content-visibility:hidden;
-      }
       .dsh-hk-star {
-        position:absolute;
-        top:var(--hk-y);
-        inset-inline:0;
-        height:var(--hk-size);
-        color:#f0faff;
-        opacity:var(--hk-opacity);
-        animation:dsh-hk-drift var(--hk-duration) var(--hk-delay) infinite linear;
-      }
-      .dsh-hk-star::before {
-        content:"";
-        display:block;
-        width:var(--hk-size);
-        height:100%;
-        border-radius:50%;
-        corner-shape:round;
-        background:currentColor;
-      }
-      .dsh-hk-fill [data-layer="high"] .dsh-hk-stars {opacity:.42}
-      .dsh-hk-fill [data-layer="max"] .dsh-hk-star:nth-child(2n)::before {
-        box-shadow:var(--hk-pair) var(--hk-lift) 0 -.2px #ffffffa6;
-      }
-      .dsh-hk-fill [data-layer="persistent"] .dsh-hk-stars {container-type:size}
-      .dsh-hk-fill [data-layer="persistent"] .dsh-hk-star {
-        /* A fractional box can snap to 2 by 1 pixels on an odd-height rail.
-           Paint the fractional radius inside an integer square instead. */
-        inset-inline:auto;
-        left:calc(50% - 2px);top:calc(50% - 2px);
+        position:absolute;left:-2px;top:calc(50% - 2px);
         width:4px;height:4px;
-        color:#fff5ff;
-        background:radial-gradient(circle,currentColor calc(var(--hk-size) / 2 - .33px),
-          transparent calc(var(--hk-size) / 2 + .33px));
-        animation-name:dsh-hk-orbit;
+        /* Subpixel radii on a fixed square stay round at fractional DPI. */
+        color:#fcfbff;
+        background:radial-gradient(circle,currentColor calc(var(--hk-size) / 2 - .29px),
+          transparent calc(var(--hk-size) / 2 + .29px));
+        animation:dsh-hk-drift 1.9s var(--hk-delay) infinite linear,
+          dsh-hk-twinkle 1.42s var(--hk-light) infinite ease-in-out;
       }
-      .dsh-hk-fill [data-layer="persistent"] .dsh-hk-star::before {content:none}
-      @keyframes dsh-hk-orbit {${orbitFrames}}
-      .dsh-hk-rail[data-fused] [data-layer="persistent"] .dsh-hk-stars {
-        animation:dsh-hk-scatter .46s cubic-bezier(.15,.7,.25,1);
-      }
-      @keyframes dsh-hk-scatter {
-        from {transform:scaleY(.2);opacity:.54}
-        65% {transform:scaleY(1.16)}
-        to {transform:scaleY(1);opacity:1}
-      }
-      .dsh-hk-fill [data-layer="max"]::after {
-        content:"";
-        position:absolute;
-        inset:0;
-        background:linear-gradient(110deg,transparent 12%,#c4baff50 50%,transparent 88%);
-        animation:dsh-hk-sheen 2.9s infinite alternate ease-in-out;
+      [data-layer="flow"] .dsh-hk-star {
+        top:calc(50% - 2px + var(--hk-y));
       }
       @keyframes dsh-hk-drift {
-        from {transform:translateX(calc(100% + 2px));opacity:0}
-        8% {opacity:var(--hk-opacity)}
-        25% {transform:translate(calc(75% - 4px),var(--hk-lift));opacity:calc(var(--hk-opacity) * .73)}
-        50% {transform:translate(calc(50% - 10px),0);opacity:var(--hk-opacity)}
-        75% {transform:translate(calc(25% - 16px),calc(-1 * var(--hk-lift)));opacity:calc(var(--hk-opacity) * .82)}
-        92% {opacity:var(--hk-opacity)}
-        to {transform:translateX(-22px);opacity:0}
+        from {transform:translateX(calc(100cqw + 2px))}
+        to {transform:translateX(-2px)}
       }
-      @keyframes dsh-hk-sheen {from {transform:translateX(-65%)} to {transform:translateX(65%)}}
+      @keyframes dsh-hk-twinkle {0%,100% {opacity:.9} 50% {opacity:.36}}
+      [data-layer="flow"] .dsh-hk-satellite {
+        left:calc(9px + (100% - 11px) * var(--hk-stop));
+        top:calc(50% - 2px);
+        --hk-size:2.77px;
+        opacity:.9;
+        animation:dsh-hk-circle 1.667s var(--hk-delay) infinite linear;
+      }
+      @keyframes dsh-hk-circle {
+        from {transform:rotate(0turn) translateX(7.7px)}
+        to {transform:rotate(-1turn) translateX(7.7px)}
+      }
+      .dsh-hk-fill [data-layer="orbit"] {
+        opacity:var(--hk-orbit-mix);
+        width:calc(100cqw - 11px - var(--hk-thumb-size) / 2);
+      }
+      [data-layer="orbit"] .dsh-hk-stars {
+        transform:translateX(-5%) scale(.74,.59);
+        transition:transform .29s cubic-bezier(.2,.7,.3,1),opacity .25s;
+      }
+      [data-layer="orbit"] .dsh-hk-star {
+        left:calc(50% - 2px);
+        color:#fff9ff;
+        /* The orbit uses the individual translate property so the inverse
+           scale corrects the dot diameter without stretching its path. */
+        transform:translate(var(--hk-offset-x),var(--hk-offset-y));
+        scale:1.351 1.695;
+        transition:transform .29s ease-out,scale .29s ease-out;
+        animation:dsh-hk-orbit var(--hk-duration) var(--hk-delay) infinite linear,
+          dsh-hk-twinkle 1.42s var(--hk-light) infinite ease-in-out;
+      }
+      .dsh-hk-rail[data-effort="persistent"] [data-layer="orbit"] .dsh-hk-stars {
+        transform:none;opacity:.75;
+      }
+      .dsh-hk-rail[data-effort="persistent"] [data-layer="orbit"] .dsh-hk-star {
+        transform:none;scale:none;
+      }
+      .dsh-hk-rail[data-drag]:not([data-near-dock]) [data-layer="orbit"] .dsh-hk-stars {
+        content-visibility:hidden;
+      }
+      @keyframes dsh-hk-orbit {${orbitFrames}}
+      .dsh-hk-rail[data-fused] [data-layer="orbit"] .dsh-hk-stars {
+        animation:dsh-hk-scatter .94s ease-out;
+      }
+      @keyframes dsh-hk-scatter {
+        from {opacity:.91}
+        32% {opacity:.7}
+        to {opacity:.75}
+      }
       .dsh-hk-burst {
         position:absolute;
         top:50%;
@@ -824,7 +851,7 @@ window.__ModuleLoader__.load({
         .dsh-hk .dsh-hk-max-notice,.dsh-hk .dsh-hk-glass,
         .dsh-hk .dsh-hk-stars,.dsh-hk .dsh-hk-trigger-effort,
         .dsh-hk .dsh-hk-fill [data-layer]::before {animation:none!important}
-        .dsh-hk-rail[data-split] .dsh-hk-fill [data-layer="max"]::before {display:none}
+        .dsh-hk .dsh-hk-stars,.dsh-hk .dsh-hk-star {transition:none!important}
       }
       @media (forced-colors:active) {
         .dsh-hk-infinity {color:CanvasText}
@@ -978,57 +1005,58 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function createStars(count, baseDuration) {
+    // Positions across one repeat of the recorded leftward stream. Each triple
+    // gives a phase, height in 15-degree increments and diameter in CSS pixels.
+    const stream = [
+      [0, 0, 1.45], [.056, -4, 1.32], [.146, -3, 2.52], [.202, 5, 2.8],
+      [.236, -2, 2.62], [.292, 6, 1.7], [.382, 5, 1.39], [.438, -3, 2.19],
+      [.472, 4, 2.72], [.528, -4, 2.77], [.584, 0, 2.01], [.618, -5, 2.49],
+      [.674, 1, 1.6], [.764, 2, 1.48], [.82, 2, 2.34], [.854, 3, 2.72], [.91, 1, 2.76],
+    ].map(([phase, height, size], i) => h('i', {
+      key: i, className: 'dsh-hk-star',
+      style: {
+        '--hk-y': `${(7.45 * Math.sin(height * Math.PI / 12)).toFixed(2)}px`,
+        '--hk-size': `${size}px`,
+        '--hk-delay': `-${1.9 * (1 - phase)}s`,
+        '--hk-light': `-${1.42 * (1.14 - phase)}s`,
+      },
+    }));
+
+    function flowStars(stops) {
+      // Each passed detent carries one counterclockwise point. The current
+      // detent is already covered by the thumb, so omit the final one.
       return h('span', { className: 'dsh-hk-stars', 'aria-hidden': true },
-        ...Array.from({ length: count }, (_, index) => {
-          // Stagger three continuous streams. Each wraps beyond both edges,
-          // including the companion dot, without bunching up after long runs.
-          const stream = index % 3;
-          const duration = baseDuration * [.8, 1, 1.24][stream];
-          const phase = (Math.floor(index / 3) + .19 + .3 * stream + .16 * Math.sin(index * 7.9)) /
-            Math.ceil((count - stream) / 3);
-          return h('i', {
-            key: index, className: 'dsh-hk-star',
-            style: {
-              '--hk-y': `${45 + 31 * Math.sin(index * 8.52 + .63)}%`,
-              '--hk-size': `${index % 5 === 0 ? 3 : 2}px`,
-              '--hk-opacity': 0.35 + (index % 4) * 0.14,
-              '--hk-lift': `${(1.1 + index % 4 * .6) * (index % 2 ? -1 : 1)}px`,
-              '--hk-pair': `${11 + 6 * Math.cos(2.8 * index)}px`,
-              '--hk-duration': `${duration}s`,
-              '--hk-delay': `-${duration * phase}s`,
-            },
-          });
-        }),
+        ...stream, ...Array.from({ length: stops }, (_, i) => h('i', {
+          key: `stop-${i}`, className: 'dsh-hk-star dsh-hk-satellite',
+          style: { '--hk-stop': i / stops, '--hk-delay': `-${1.667 * ((.31 + i * .382) % 1)}s` },
+        })),
       );
     }
 
-    function createOrbitStars(count) {
-      return h('span', { className: 'dsh-hk-stars', 'aria-hidden': true },
-        ...Array.from({ length: count }, (_, i) => {
-          // Keep the phase and size stable across renders. Radii scale with
-          // the filled band, so the dots stay round even on narrow panels.
-          const phase = (i + .5 + .45 * Math.cos(2.41 * i)) / count;
-          const duration = 5.1 + (i * 13 % 37) * .155;
-          return h('i', {
-            key: i, className: 'dsh-hk-star',
-            style: {
-              '--hk-rx': `${34.5 + (i * 7 % 17) * .85}cqw`,
-              '--hk-ry': `${22 + (i * 11 % 23) * .82}cqh`,
-              '--hk-size': `${[1.65, 2.35, 2, 2.9, 1.75, 2.5, 2.2][i % 7]}px`,
-              '--hk-opacity': .43 + (i * 5 % 11) * .037,
-              '--hk-duration': `${duration}s`,
-              '--hk-delay': `-${duration * phase}s`,
-            },
-          });
-        }),
-      );
-    }
+    const orbitStars = h('span', { className: 'dsh-hk-stars', 'aria-hidden': true },
+      ...Array.from({ length: 35 }, (_, i) => {
+        // Linked radii leave a clear centre. Independent speeds and phases
+        // give small, changing clusters instead of a moving dotted outline.
+        const radius = .50 + .50 * ((i * 17) % 35) / 34;
+        const duration = 2.8 + 2.95 * ((i * 13) % 35) / 34;
+        const phase = (i * .618034 + .23 + .066 * Math.sin(i * 2.58)) % 1;
+        const size = 1.17 + 1.72 * (.5 + .5 * Math.cos(i * 2.19)) ** .72;
+        return h('i', {
+          key: i, className: 'dsh-hk-star',
+          style: {
+            '--hk-rx': `${(48.1 * radius).toFixed(3)}cqw`,
+            '--hk-ry': `${(46.1 * radius).toFixed(3)}cqh`,
+            '--hk-size': `${size.toFixed(2)}px`,
+            '--hk-offset-x': `${(3.2 * Math.cos(i * 1.62)).toFixed(2)}cqw`,
+            '--hk-offset-y': `${(11.5 * Math.sin(i * 4.12)).toFixed(2)}cqh`,
+            '--hk-duration': `${duration.toFixed(3)}s`,
+            '--hk-delay': `-${(duration * phase).toFixed(4)}s`,
+            '--hk-light': `-${(i * .141 % 1.42).toFixed(3)}s`,
+          },
+        });
+      }),
+    );
 
-    // CSS drives the motion. Only the burst wrapper needs a new key on each arrival.
-    const highStars = createStars(7, 8.4);
-    const maxStars = createStars(14, 4.6);
-    const persistentStars = createOrbitStars(34);
     const loop = 'M11 7C8.8 4.8 7.3 3 5.2 3a4 4 0 1 0 0 8C9.4 11 12.4 3 16.8 3a4 4 0 1 1 0 8C14.7 11 13.2 9.2 11 7Z';
     const infinityMark = h('svg', { viewBox: '0 0 22 14', className: 'dsh-hk-infinity', 'data-infinity': '', 'aria-hidden': true },
       h('path', { d: loop }), h('path', { d: loop, pathLength: 1 }));
@@ -1058,6 +1086,14 @@ window.__ModuleLoader__.load({
         `A${a} ${a} 0 1 1 ${x} ${-y}Z`;
     }
 
+    // Keep the current phase when changing speed. The stream, twinkle and
+    // activation clock all run independently of the orbital motion.
+    function spinOrbit(field, rate) {
+      for (const animation of field?.getAnimations?.({ subtree: true }) ?? []) {
+        if (animation.animationName === 'dsh-hk-orbit') animation.updatePlaybackRate?.(rate);
+      }
+    }
+
     // The span runs from the moving thumb to the fixed dock. Observe only its
     // painted size, including CSS transitions. No timers, React updates or writes
     // to the observed box, and no animation loop while the slider is stationary.
@@ -1065,6 +1101,7 @@ window.__ModuleLoader__.load({
       const thumb = rail?.querySelector('.dsh-hk-thumb');
       const skin = thumb?.querySelector('.dsh-hk-skin');
       if (!skin || !window.ResizeObserver) return;
+      const orbit = rail.querySelector('[data-layer="orbit"] .dsh-hk-stars');
       let atEnd;
       const observer = new window.ResizeObserver(([{ contentRect: { width, height } }]) => {
         if (height <= 0) return;
@@ -1079,6 +1116,12 @@ window.__ModuleLoader__.load({
           rail.removeAttribute('data-split');
           rail.setAttribute('data-fused', '');
           atEnd = true;
+          const pulse = orbit?.getAnimations?.().find(a => a.animationName === 'dsh-hk-scatter');
+          if (pulse) {
+            spinOrbit(orbit, 1.55);
+            // Splitting the dock or closing the popup cancels this animation.
+            pulse.finished.then(() => spinOrbit(orbit, 1), () => {});
+          }
         } else if (atEnd && width >= Math.min(20, height * .6)) {
           rail.removeAttribute('data-fused');
           rail.setAttribute('data-split', '');
@@ -1137,8 +1180,7 @@ window.__ModuleLoader__.load({
       const hasPersistent = model.ids[last] === persistent;
       const maxIndex = hasPersistent ? last - 1 : last;
       const denominator = Math.max(1, last);
-      const highIndex = model.ids.indexOf('high');
-      const highStop = highIndex === maxIndex ? -1 : highIndex;
+      const currentStars = useMemo(() => maxIndex > 0 && flowStars(maxIndex), [maxIndex]);
       const pending = state.pending?.provider === model.provider && state.pending?.model === model.model;
       const pendingEffort = pending ? state.pending.reasoningEffort ?? model.defaultEffort : model.effort;
       // The native effort and /persistent command settle separately. Keep the
@@ -1157,6 +1199,11 @@ window.__ModuleLoader__.load({
       const noticeShowing = !hold && maxCue !== null && index === maxIndex;
 
       useLayoutEffect(() => hasPersistent ? watchOutline(rail.current) : undefined, [hasPersistent]);
+      // Holding can start without a geometry change at the end of a drag.
+      const orbitRate = !hasPersistent ? 0 : hold ? 1.23 : effort === persistent ? 1 : .36;
+      useLayoutEffect(() => {
+        if (orbitRate) spinOrbit(rail.current?.querySelector('[data-layer="orbit"] .dsh-hk-stars'), orbitRate);
+      }, [orbitRate]);
       // React may see identical start/end values after a cancelled drag. Always
       // hand the inline style back to the confirmed state in that case too.
       useLayoutEffect(() => {
@@ -1424,6 +1471,7 @@ window.__ModuleLoader__.load({
           ref: rail, className: 'dsh-hk-rail', 'data-effort': effortAttr,
           'data-holding': hold ? '' : undefined, 'data-ready': ready ? '' : undefined,
           'data-with-dock': hasPersistent ? '' : undefined,
+          'data-near-dock': hasPersistent && index >= maxIndex ? '' : undefined,
           'data-thumb-hover': !blocked && hoveredNode === index ? '' : undefined,
           title: hasPersistent && (hoveredNode === last || effort === persistent) ? modeHint : undefined,
           'data-drag': dragging ? '' : undefined,
@@ -1433,7 +1481,6 @@ window.__ModuleLoader__.load({
           style: {
             [progressProperty]: position,
             '--hk-steps': denominator,
-            '--hk-high-stop': highStop,
             '--hk-max-stop': maxIndex,
           },
           onPointerDown: start, onPointerMove: move,
@@ -1450,9 +1497,10 @@ window.__ModuleLoader__.load({
               style: { '--hk-stop': stop / Math.max(1, maxIndex) },
             })),
             h('span', { className: 'dsh-hk-fill' },
-              h('span', { 'data-layer': 'high' }, highStop >= 0 && highStars),
-              h('span', { 'data-layer': 'max' }, last > 0 && maxStars),
-              hasPersistent && h('span', { 'data-layer': 'persistent' }, persistentStars),
+              h('span', { 'data-layer': 'max' }),
+              h('span', { 'data-layer': 'flow' }, currentStars),
+              hasPersistent && h('span', { 'data-layer': 'persistent' }),
+              hasPersistent && h('span', { 'data-layer': 'orbit' }, orbitStars),
             ),
           ),
           noticeShowing && h('span', { key: maxCue, className: 'dsh-hk-burst', 'aria-hidden': true }, ...burstSparks),
