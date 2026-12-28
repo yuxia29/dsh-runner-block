@@ -169,26 +169,41 @@ function armFixedLimit(state, run, logger) {
 const OMITTED = '[已省略敏感内容]';
 const privatePatterns = [
   /(?:^|[^a-z0-9])(?:authorization|(?:set[-_ ]?)?cookie|api[._ -]?(?:key|token)|(?:access|refresh|id|auth|session|security)[._ -]?(?:token|key|id)|token|session(?:id)?|password|passwd|pwd|secret(?:[._ -]?key)?|private[._ -]?key|credential|bearer|otp|pin)["'`]?\s*(?:[:=]|\bis\b)\s*\S/iu,
-  /(?:密[码钥]|口令|令牌|验证码|私钥|登录凭证|身份证号?|证件号|银行卡号?|手机号|电话|住址|收货地址)["'”]?\s*(?:[:=]|是|为)\s*\S/u,
+  /(?:^|[^a-z0-9])(?:(?:app|client|consumer|signing|webhook)[._ -]?(?:secret|key|token)|access[._ -]?key[._ -]?id|sid|auth|jwt|(?:csrf|xsrf)(?:[._ -]?token)?|passphrase)["'”]?\s*(?:[:=]|\bis\b)\s*\S/iu,
+  /(?:密[码钥]|口令|令牌|验证码|私钥|登录凭证|身份证号?|证件号|(?:银行|信用)卡号?|手机号码?|电话(?:号码)?|住址|收货地址)["'”]?\s*(?:[:=]|是|为)\s*\S/u,
   /(?:^|\s)--(?:password|token|api[-_]key|secret|cookie)\s+\S/iu,
   /\bbearer\s+[a-z0-9._~+/-]{6,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/iu,
   /(?:^|[^a-z0-9])(?:sk-[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|glpat-[a-z0-9_-]{16,}|xox[baprs]-[a-z0-9-]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]{5,}\.[\w-]+\.[\w-]*)/iu,
   /:\/\/[^\s/?#]+@|[?&](?:key|code|sig|signature|credential|x-amz-signature|x-goog-signature)=\S/iu,
   /[\w.+%-]+@[\w.-]+\.[a-z]{2,}/iu,
   /(?:^|\D)(?:1[3-9]\d[ -]?\d{4}[ -]?\d{4}|\d{6}(?:19|20)\d{9}[\dX])(?=\D|$)/iu,
-  /[\\/](?:users|home)[\\/][^\\/\s]+(?:[\\/]|$)/iu,
+  /[\\/](?:users|home)[\\/][^\\/\s]+(?=[\\/\s]|$)/iu,
 ];
 
 function privateField(value) {
-  const matches = input => {
-    const normalized = input.normalize('NFKC').replace(/\p{Cf}/gu, '');
-    return privatePatterns.some(pattern => pattern.test(normalized));
-  };
-  if (matches(value)) return true;
-  // Check percent-encoded URL parameters too, without decoding or changing
-  // the actual monitor key. Ordinary prose may contain a literal '%' sign.
-  if (!/%[\da-f]{2}/i.test(value)) return false;
-  try { return matches(decodeURIComponent(value)); } catch { return false; }
+  // Only compare normalized copies. Decode short escape runs independently:
+  // a stray '%' in progress text must not hide a different encoded field.
+  let input = value;
+  for (let depth = 0; depth <= 3; depth++) {
+    input = input.normalize('NFKC').replace(/\p{Cf}/gu, '');
+    const compact = input.replace(/[\p{Cc}\u2028\u2029]/gu, '');
+    if (privatePatterns.some(re => re.test(input) || (input !== compact && re.test(compact)))) return true;
+    let invalid = false;
+    const decoded = compact.replace(/(?:%[\da-f]{2})+/gi, part => {
+      try { return decodeURIComponent(part); }
+      catch { invalid = true; return part; }
+    }).replace(/\\(?:u([\da-f]{4})|x([\da-f]{2}))/gi,
+      (_, wide, byte) => String.fromCharCode(parseInt(wide ?? byte, 16)))
+      .replace(/&#(?:x([\da-f]{1,6})|(\d{1,7}));/gi, (raw, hex, decimal) => {
+        const code = hex ? parseInt(hex, 16) : Number(decimal);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : raw;
+      });
+    if (invalid) return true;
+    if (decoded === compact) return false;
+    input = decoded;
+  }
+  // Ambiguous values still changing after three layers are not replayed.
+  return true;
 }
 
 function noteField(value) {
@@ -223,11 +238,15 @@ function updateWork(previous, plan, args, resolved) {
   return work;
 }
 
+function isHuman(message) {
+  return message?.role === 'user' && message.source?.kind === 'user' && Array.isArray(message.content);
+}
+
 function visualRequest(message) {
-  if (message.source?.kind !== 'user' || !Array.isArray(message.content)) return false;
+  if (!isHuman(message)) return false;
   // Classify direct creation/edit requests without persisting any user text.
   return message.content.some(p => {
-    if (p.type !== 'text' || typeof p.text !== 'string') return false;
+    if (p?.type !== 'text' || typeof p.text !== 'string') return false;
     const s = p.text.trim().slice(0, 500);
     if (/^(?:>|[「“\x60]|如果|假设|如何|怎么|为什么|解释|讲解|只(?:讲|说|解释)|(?:how|why|explain)\b)|(?:不改|不动|无需|不要|保持).{0,12}(?:界面|动画|样式|外观|UI)|(?:界面|样式|UI)保持不变/iu.test(s)) return false;
     return /(?:做|设计|制作|复刻|绘制|渲染|生成|调整|改|修复|优化|实现|创建|美化|搭建|检查)[^。；\n]{0,40}(?:网页|页面|界面|动画|动效|视觉效果|粒子效果|图标|海报|插画|渲染图|UI\b)/iu.test(s) ||
@@ -249,8 +268,8 @@ function factsOf(run) {
     visual: run.visual ? (run.imageObserved ? 'image_received' : 'needs_render') : undefined,
     lastObservation: run.watchState, unchanged: run.unchanged || undefined,
     wait: run.lastWait, needsObservation: run.needsObservation || undefined, outcome: run.outcome })
-    .replace(/[<>\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu,
-      ch => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
+    .replace(/[<>\p{Cf}\u007f-\u009f\u2028\u2029]/gu,
+      ch => ch.split('').map(unit => '\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0')).join(''));
 }
 
 function snapshot(run) {
@@ -264,23 +283,32 @@ function snapshot(run) {
 
 // Control comes from admitted human text, never an observation, a quote, a
 // checkpoint, a queued turn or a model-supplied "replace" flag on its own.
+function pauseRequest(s) {
+  return /^(?:请|先|请先)?(?:停(?:止|下)?|暂停|取消|中止|别做了|不要继续了?|别再做了)(?:一下|执行|当前任务|任务|工作|吧)?$/u.test(s) ||
+    /^(?:please )?(?:stop|pause|cancel)(?: now| this task)?$/iu.test(s);
+}
+
+function reviewRequest(s) {
+  return /^(?:请)?(?:先)?(?:等(?:待)?|经|待)我(?:的)?(?:审核|审查|审批|确认|批准|同意|看过)(?:通过|完毕|完)?(?:(?:之?后)?再?(?:落地|改动|修改|改|实施|实现|动手|操作|做|执行|继续|发布|提交|部署|开始))?$/u.test(s) ||
+    /^(?:please )?wait for my (?:review|approval|confirmation)(?: before [a-z ]+)?$/iu.test(s);
+}
+
 function intent(message) {
-  if (message.source?.kind !== 'user' || !Array.isArray(message.content)) return;
-  const parts = message.content.filter(p => p.type === 'text');
-  if (parts.length !== 1 || typeof parts[0].text !== 'string') return;
-  const s = parts[0].text.trim().replace(/[。！!.]+$/u, '').trim();
-  if (!s || s.length > 2048 || /^(?:>|如果|假如|比如|例如|引用)/u.test(s)) return;
-  // A leading stop is still a stop when the user also asks for a status report.
-  const first = s.split(/[，,。；;！!\n]/u, 1)[0].trim();
-  if (/^(?:请|先|请先)?(?:停(?:止|下)?|暂停|取消|中止|别做了|不要继续了?|别再做了)(?:一下|执行|当前任务|任务|工作|吧)?$/u.test(first) ||
-      /^(?:please )?(?:stop|pause|cancel)(?: now| this task)?$/iu.test(first)) return 'pause';
+  if (!isHuman(message)) return;
+  const textPart = p => p?.type === 'text' && typeof p.text === 'string' && !!p.text.trim();
+  const leading = message.content.find(textPart)?.text.trim();
+  if (!leading || /^(?:>|如果|假如|比如|例如|引用)/u.test(leading)) return;
+  // Only restrictions can be recognized on the edges of long/multipart input.
+  // Never parse a truncated fragment as consent or as a task replacement.
+  const trailing = message.content.findLast(textPart).text.trim();
+  const first = leading.slice(0, 256).split(/[，,。；;！!\r\n]/u, 1)[0].trim();
+  const last = trailing.slice(-256).replace(/[。！!.]+$/u, '').trim().split(/[，,。；;！!\r\n]/u).at(-1).trim();
+  if (pauseRequest(first) || pauseRequest(last)) return 'pause';
+  if (reviewRequest(first) || reviewRequest(last)) return 'review';
 
-  // A review request commonly follows a longer description of the proposed task.
-  const last = s.split(/[，,。；;！!\n]/u).at(-1).trim();
-  if (/^(?:请)?(?:先)?(?:等(?:待)?|经|待)我(?:的)?(?:审核|审查|审批|确认|批准|同意|看过)(?:通过|完毕|完)?(?:(?:之?后)?再?(?:落地|改动|修改|改|实施|实现|动手|操作|做|执行|继续|发布|提交|部署|开始))?$/u.test(last) ||
-      /^(?:please )?wait for my (?:review|approval|confirmation)(?: before [a-z ]+)?$/iu.test(last)) return 'review';
-
-  if (s.length > 240 || /[\r\n"“”「」『』\x60？?]|(?:吗|么|呢)$/u.test(s)) return;
+  if (message.content.length !== 1 || leading.length > 240) return;
+  const s = leading.replace(/[。！!.]+$/u, '').trim();
+  if (/[\r\n"“”「」『』\x60？?]|(?:吗|么|呢)$/u.test(s)) return;
   if (/^(?:请|现在|可以)?(?:继续(?:做|工作|执行|监看|监控|之前的任务)?|恢复(?:执行|工作|监看|监控|检查|之前的任务)?|接着做)(?:吧)?$/u.test(s) ||
       /^(?:please )?(?:continue|resume)(?: now| the task)?$/iu.test(s)) return 'resume';
   if (/^(?:确认|同意|批准|审核通过|审批通过|方案通过)$/u.test(s) ||
@@ -288,13 +316,25 @@ function intent(message) {
       /^(?:请|先|现在)?(?:按(?:上述|原|这个)?方案|开始)(?:执行|修改|实施|实现|落地|动手)$/u.test(s) ||
       /^(?:先|请)?(?:优化|实施|实现|落地|执行|修改)第?\s*\d+(?:\s*[-~至到、，,]\s*\d+)*\s*项?$/u.test(s) ||
       /^(?:approved|i approve|go ahead|proceed)(?: with the plan)?$/iu.test(s)) return 'approve';
-  if (/^(?:请|现在)?(?:(?:停止|取消|放弃|替换|结束)(?:原来|之前|当前|原|旧)的?(?:任务|目标|工作)[，, ]*(?:改|换|转|只|重新)|(?:换个任务|新任务|改换任务|替换任务)[：:，, ])/u.test(s) ||
+  if (/^(?:请|现在)?(?:(?:停止|取消|放弃|替换|结束)(?:原来|之前|当前|原|旧)的?(?:任务|目标|工作)[，, ]*(?:改|换|转|只|重新)|(?:换个任务|新任务|改换任务|替换任务)[：:，, ]).*[^\p{P}\s]/u.test(s) ||
       /^(?:please )?(?:replace|cancel|drop) (?:the )?(?:old|current|original) (?:task|goal)\b/iu.test(s)) return 'task';
   if (/^(?:请|现在)?(?:(?:停止|取消|结束|不用再|不再|不要再|别再)(?:原来|之前|当前|原|旧)?的?(?:监控|监看|监测|跟踪|跟进|等待|计时)(?:了)?[，, ]*(?:改|换|只|转)|(?:把|将)?(?:原|当前)?(?:监看|监控|跟踪|等待)(?:目标|对象|时间)?(?:改为|换成|改成|替换为))/u.test(s) ||
       /^(?:please )?(?:stop|cancel|replace|change) (?:the )?(?:monitoring|watching|monitor|watch|timer)\b/iu.test(s)) return 'monitor';
   if (/^(?:请|先)?(?:停止|取消|结束|不用再|不再|不要再|别再)(?:监控|监看|监测|跟踪|跟进|等待|计时)了?$/u.test(s)) return 'pause';
   const cancel = s.match(/^(?:(?:请|先)?(?:取消|撤销|删除|移除|去掉)(?:待办|事项)?\s*第?|(?:please )?(?:cancel|drop|remove) (?:pending )?(?:item|task) )\s*#?([1-9]\d{0,8})\s*项?(?:待办)?$/iu);
   if (cancel) return { cancelled: Number(cancel[1]) };
+}
+
+// Only a direct, admitted request to replace the entire task retires these
+// details. Keep the turn clock and monotonic item IDs. In particular, do not
+// replay a previous task or automatically re-arm its wait before a new plan.
+function retireTask(run) {
+  run.prior = run.work = run.delivery = run.lastWait = run.observed = undefined;
+  run.watchDigest = run.watchState = run.answeredStep = run.cancelId = undefined;
+  run.needsObservation = run.unchanged = run.modified = run.visual = false;
+  run.imageObserved = run.imageUnavailable = run.pendingImage = run.unshownImage = false;
+  run.pending = new Map();
+  run.evidence.clear();
 }
 
 function applyFeedback(run, messages, first) {
@@ -310,8 +350,11 @@ function applyFeedback(run, messages, first) {
   run.cancelId = undefined;
   for (const message of messages) {
     const kind = intent(message);
-    if (kind === 'task' && (!first || run.prior || run.lastWait || run.pending.size)) run.replacementVisual = visualRequest(message);
-    else if (visualRequest(message)) run.visual = true;
+    if (kind === 'task' && (!first || run.prior || run.lastWait || run.pending.size || run.work)) {
+      retireTask(run);
+      run.replaceScope = 'task';
+    }
+    if (visualRequest(message)) run.visual = true;
     if (kind === 'pause' || kind === 'review') {
       if (kind === 'pause') run.paused = true;
       else run.approval = 'plan';
@@ -322,7 +365,7 @@ function applyFeedback(run, messages, first) {
     } else if (kind === 'approve') {
       run.approval = undefined;
     } else if (kind === 'task' || kind === 'monitor') {
-      if (!first || run.prior || run.lastWait || run.pending.size) run.replaceScope = kind;
+      if (kind === 'monitor' && (!first || run.prior || run.lastWait || run.pending.size)) run.replaceScope = kind;
       if (kind === 'task') {
         run.paused = run.cancelledWait = false;
         run.approval = undefined;
@@ -613,7 +656,7 @@ function reviewProblem(run, args) {
 function checkpoint(findRun) {
   const field = description => ({ type: 'string', minLength: 1, maxLength: 320, description });
   const actions = ['time', 'checkpoint', 'wait', 'complete', 'blocked'];
-  const nonempty = text => typeof text === 'string' && text.trim().length > 0 && text.length <= 320;
+  const nonempty = text => typeof text === 'string' && text.length <= 320 && text.trim().length > 0;
   return {
     name: TOOL,
     description: '管理本轮持续任务。time 查时，checkpoint 更新任务进度，wait 可同时保存进度并休眠，complete 已验收，blocked 缺授权或无法继续。仅写简短事实，不含隐私、密钥或推理过程。',
@@ -694,7 +737,10 @@ function checkpoint(findRun) {
         return '请提供 via 和 watch，分别填检查工具名和该工具查询参数中的具体任务编号或文件名。';
       // Never substitute a placeholder for a lookup key. Reject both fields
       // together before changing any plan, timer or observation requirement.
-      if (args.verify && [watch, via].some(id => /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(id) || privateField(id)))
+      if (args.verify && ([args.watch, args.via].some(id => id && /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u.test(id)) ||
+          !/^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_.:-]{0,127}$/u.test(via) ||
+          !/^[\p{L}\p{M}\p{N}_.#()+ -]{1,255}$/u.test(watch) || !/[\p{L}\p{N}]/u.test(watch) ||
+          privateField(watch) || privateField(via)))
         return '请改用非敏感的检查工具名和公开任务编号或文件名。无法安全标识目标时请用 blocked 说明。';
       const declared = exec.toolStep?.declarations;
       if (args.verify && Array.isArray(declared) && !declared.some(tool => tool.name === via || tool.name === 'run_code'))
@@ -726,11 +772,10 @@ function checkpoint(findRun) {
         NOTES.some(key => args[key] !== undefined) || PLAN.some(key => args[key] !== undefined);
       if (savingPlan && !PLAN.every(key => nonempty(args[key])))
         return '请提供 target、progress、next 和 stop，每项限 320 字符。';
-      const replacing = args.replace && run.replaceScope === 'task';
-      let delivery = replacing ? undefined : run.delivery;
+      let delivery = run.delivery;
       if (delivery !== 'due' && (args.done || args.resolved)) delivery = undefined;
       if (args.ready === true && delivery !== 'shared')
-        delivery = run.visibleNow || (run.quietReview && !run.confirmDelivery && !replacing) ? 'shared' : 'due';
+        delivery = run.visibleNow || (run.quietReview && !run.confirmDelivery) ? 'shared' : 'due';
       if (args.ready === false && !delivery) delivery = 'internal';
       if (args.action === 'wait') {
         if (delivery === 'due') {
@@ -744,7 +789,7 @@ function checkpoint(findRun) {
       if (savingPlan) {
         // Keep outstanding work separate from replaceable progress notes. Check
         // the entire update before mutating a timer or discarding any item.
-        const pending = new Map(replacing ? [] : run.pending);
+        const pending = new Map(run.pending);
         if (closing !== undefined) pending.delete(closing);
         const item = args.pending && noteField(args.pending);
         let nextId = run.nextId;
@@ -753,16 +798,15 @@ function checkpoint(findRun) {
           pending.set(nextId++, item);
         }
         const plan = Object.fromEntries(PLAN.map(key => [key, noteField(args[key])]));
-        const work = updateWork(replacing ? undefined : run.work, plan, args, run.pending.get(args.resolved));
+        const work = updateWork(run.work, plan, args, run.pending.get(args.resolved));
         if (!work) return '限制记录已满。原有限制仍保留，核对用户要求后再继续。';
         const edit = { pending, nextId, plan, work, delivery, prior: undefined, recovered: '',
-          confirmDelivery: !replacing && delivery === 'due' && run.confirmDelivery };
-        if (replacing) Object.assign(edit, { modified: false, visual: run.replacementVisual, imageObserved: false,
-          imageUnavailable: false, unshownImage: false, quietReview: false, evidence: new Set() });
+          confirmDelivery: delivery === 'due' && run.confirmDelivery };
+        if (run.replaceScope === 'task') edit.replaceScope = undefined;
         if (args.visual) edit.visual = true;
         if (args.cancelled !== undefined) edit.cancelId = undefined;
         if (args.replace) {
-          Object.assign(edit, { replaceScope: undefined, replacementVisual: undefined, needsObservation: false,
+          Object.assign(edit, { replaceScope: undefined, needsObservation: false,
             observed: undefined, lastWait: undefined, watchState: undefined, watchDigest: undefined, unchanged: false });
         }
         // A failed or superseded receipt must not lose work. Destructive edits
@@ -900,7 +944,8 @@ export function apply(ctx, config) {
   // The slider has already selected the native maximum when the command arrives.
   // Only undo that particular selection, never a later native or slider choice.
   async function restoreEffort(agent, restore, signal) {
-    const { route, effort } = restore;
+    let { effort } = restore;
+    const { route, ref } = restore;
     const { provider, model } = route;
     const token = {};
     const result = { kind: 'success', text: report() };
@@ -915,6 +960,15 @@ export function apply(ctx, config) {
       const reasoning = info.reasoning;
       const ids = reasoning?.efforts?.map(item => item.id) ?? [];
       if (reasoning && (!ids.length || ids.some(id => typeof id !== 'string' || !id))) throw new Error();
+      if (ref) {
+        // Resolve against the original provider/model only. Reordering is fine;
+        // an unknown/removed level never becomes a different native choice.
+        const [salt, digest] = ref.split('.');
+        effort = ids.find(id => id.length <= 100 && id.trim() &&
+          !/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u.test(id) &&
+          createHash('sha256').update(salt + '\0' + id).digest('hex') === digest);
+        if (effort === undefined || privateField(effort)) throw new Error();
+      }
       // An absent original effort means "follow the model's own default".
       const fallback = ids.includes(reasoning?.defaultEffort) ? reasoning.defaultEffort : ids[0];
       const target = effort === undefined || ids.includes(effort) ? effort : fallback;
@@ -945,15 +999,18 @@ export function apply(ctx, config) {
         const [verb, ...args] = rawInput.trim().split(/\s+/);
         const action = !verb || verb === 'toggle' ? (states.has(agent) ? 'off' : 'on') : verb;
         const selecting = verb === 'off' && args.length === 1 && args[0] === '--select';
-        const remember = verb === 'on' && args.length === 1 && args[0].startsWith('--restore=');
-        if (action !== 'budget' && args.length && !selecting && !remember)
+        const restoringLevel = verb === 'on' && args.length === 1;
+        const remember = restoringLevel && args[0].startsWith('--restore=');
+        const ref = restoringLevel && args[0].startsWith('--restore-ref=') ? args[0].slice('--restore-ref='.length) : undefined;
+        if (ref !== undefined && !/^[0-9a-f]{24}\.[0-9a-f]{64}$/.test(ref)) return fail('原推理档位无效。');
+        if (action !== 'budget' && args.length && !selecting && !remember && !ref)
           return fail('用法 /persistent on | off | status | budget');
         let prior;
         if (remember) {
           if (args[0].length > 910) return fail('原推理档位无效。');
           try { prior = decodeURIComponent(args[0].slice('--restore='.length)) || undefined; }
           catch { return fail('原推理档位无效。'); }
-          if (prior && (prior.length > 100 || !prior.trim() || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(prior) ||
+          if (prior && (prior.length > 100 || !prior.trim() || /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u.test(prior) ||
               privateField(prior))) return fail('原推理档位无效。');
         }
         if (restricted) return ['', 'status', 'off'].includes(action)
@@ -973,7 +1030,8 @@ export function apply(ctx, config) {
             // from actual work. The client already watches commands/change.
             const state = {
               agent, route, run: undefined, defaultPolicy: policy, policy,
-              restore: remember && prior !== route.reasoningEffort ? { route: { ...route }, effort: prior } : undefined,
+              restore: ref || (remember && prior !== route.reasoningEffort)
+                ? { route: { ...route }, effort: prior, ref } : undefined,
               retire: id => retired.set(agent, id),
               phase(next) {
                 if (live && states.get(agent) === state && !bindCommand(agent, command(next))) disable(agent);
@@ -1086,7 +1144,7 @@ export function apply(ctx, config) {
   }
   ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
     const state = states.get(agent);
-    if (!state || message.source.kind !== 'user' || state.turn !== turn || !isRoot(agent)) return;
+    if (!state || !isHuman(message) || state.turn !== turn || !isRoot(agent)) return;
     // Tool resolution precedes pre-step. Only a new human turn may start the clock.
     if (!state.run && state.first) {
       startRun(state);
@@ -1100,7 +1158,7 @@ export function apply(ctx, config) {
   ctx.on('agent/inbox/inserted', ({ agent, message }) => {
     const run = findRun(agent);
     if (!run?.wake || inQueue(agent.inbox.nextTurn, message)) return;
-    if (message.source.kind === 'user') run.wake('收到用户新消息，请先核对最新要求。', true);
+    if (isHuman(message)) run.wake('收到用户新消息，请先核对最新要求。', true);
     else if (inQueue(agent.inbox.nextStep, message))
       run.wake('当前回合收到新输入，请先核实最新状态。', true);
   });
@@ -1130,7 +1188,7 @@ export function apply(ctx, config) {
     const prepared = run.prepared;
     run.prepared = undefined;
     const native = prepared?.signal === signal;
-    const human = result.messages.some(item => item.source.kind === 'user');
+    const human = result.messages.some(isHuman);
     if ((step === 1 && !human) || (native && !prepared.visible)) {
       stopRun(state);
       return result;
@@ -1164,10 +1222,11 @@ export function apply(ctx, config) {
       else if (renewed) messages.push('原截止时间已失效。' + deadlineText(run));
     }
     if (human) {
-      applyFeedback(run, admitted.filter(item => item.source.kind === 'user'), step === 1);
+      applyFeedback(run, admitted.filter(isHuman), step === 1);
       state.suspended = undefined;
       const hold = holdMessage(run);
       if (hold) messages.push(hold);
+      else if (run.replaceScope === 'task') messages.push('用户已明确替换任务。按新要求执行，记录新目标时用 checkpoint 和 replace=true，不再延续旧任务。');
       else if (step > 1) messages.push('仍在同一轮内。按用户最新要求处理反馈，用 constraint 记录仍适用的新增限制，随后接着推进仍适用的原始目标。询问进度不取消监看。用户要求暂停或停止时立即遵循。');
       if (!hold && run.visual && !run.imageObserved) messages.push('视觉任务请核对实际渲染或关键帧，记录修改后的复验结果。');
       if (!run.paused && (run.prior || run.lastWait || run.pending.size || run.work))

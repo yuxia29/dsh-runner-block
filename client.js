@@ -37,10 +37,41 @@ window.__ModuleLoader__.load({
       return h('span', { hidden: true, 'aria-hidden': true, 'data-dsh-hk-silent': kind });
     }
 
+    // The host can supply diagnostics or older command receipts. Only display
+    // messages from the small public vocabulary of this plugin's commands.
+    const unavailable = '当前会话未提供持续任务工具，请使用标准模式新建会话。';
+    const knownFailures = new Set([
+      unavailable, '切换失败', '仅可在当前主会话切换持续模式。', '原推理档位无效。',
+      '请先选择可用模型。', '当前宿主无法启用持续模式。', '请先开启持续模式。',
+      '当前任务仍在运行，不能中途改写预算。', '用法 /persistent on | off | status | budget',
+      '用法 /persistent budget <预算秒数> [续期间隔秒数]，间隔为 0 或省略时不续期。',
+    ]);
+    const statusParts = new Set([
+      '持续模式已开启', '持续模式已关闭', '本轮运行中', '持续模式运行中，开始于 @',
+      '下次提问起预算 #，满 #后在下一次模型请求时按需续期，总时长可超过单次预算，可能增加额度消耗',
+      '下次提问起预算 #，固定截止时间，不续期，可能增加额度消耗',
+      '预算 #，满 #后在下一次模型请求时按需续期，总时长可超过单次预算，已续期 * 次，已自动复核 * 次',
+      '预算 #，固定截止时间，不续期，已续期 * 次，已自动复核 * 次',
+      '当前 @，本轮截止 @', '当前时间暂不可用，本轮截止 @', '待办 * 项', '正在等待，预计在 @ 前唤醒',
+      '目标仍在运行', '已唤醒，等待核对外部结果', '已保存本轮检查点', '已保留补充要求前的进展，待重新核对',
+      '用户已暂停当前工作', '可以回答问题，不得继续执行或恢复等待，直至用户明确要求继续',
+      '用户要求先审核', '仅做必要的只读核对并交付方案，使用 blocked 等待确认，禁止提前实施或自动复核',
+      '正在等待用户明确审核通过', '可以回答问题，不要执行方案、重复询问或自动等待',
+    ]);
+    function safeStatus(text) {
+      if (text === unavailable) return text;
+      if (typeof text !== 'string' || text.length > 512 || /[@#*\p{Cc}\p{Cf}]/u.test(text) ||
+          !/^(?:持续模式已开启|持续模式已关闭|持续模式运行中，开始于 |本轮运行中)/u.test(text)) return;
+      const parts = text.replace(/。$/u, '').replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, '@')
+        .replace(/\d{1,10} (?:小时|秒)/gu, '#').replace(/\d{1,10}(?= (?:次|项))/gu, '*').split('。');
+      if (parts.every(part => statusParts.has(part))) return text;
+    }
+
     function PersistentReceipt({ node }) {
       const result = node.outcome;
       if (result?.kind !== 'error') return hiddenReceipt('switch');
-      return h('div', { className: 'dsh-hk-receipt', role: 'alert' }, result.text || '持续模式操作失败。');
+      const text = knownFailures.has(result.text) ? result.text : '持续模式操作失败。';
+      return h('div', { className: 'dsh-hk-receipt', role: 'alert' }, text);
     }
 
     // Keep an explicit status/budget answer available on the existing model
@@ -54,8 +85,9 @@ window.__ModuleLoader__.load({
         if (last?.kind === 'command') node = last.data;
       }
       if (node?.kind !== 'command' || node.name !== 'persistent' || node.outcome?.kind !== 'success') return;
-      const action = node.args?.trim().split(/\s+/, 1)[0];
-      if (action === 'status' || action === 'budget') return node.outcome.text;
+      if (typeof node.args === 'string' && node.args.length <= 64 &&
+          /^(?:status|budget (?:default|\d{1,10}(?: \d{1,10})?))$/.test(node.args.trim().replace(/\s+/g, ' ')))
+        return safeStatus(node.outcome.text);
     }
 
     function PersistentCheck({ block, phase, inspect }) {
@@ -892,7 +924,23 @@ window.__ModuleLoader__.load({
     }
 
     function labelText(name, fallback) {
-      return (typeof name === 'string' && name.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim()) || fallback;
+      if (typeof name !== 'string' || name.length > 128) return fallback;
+      const text = name.replace(/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/gu, '').trim();
+      const check = text.normalize('NFKC');
+      if (!text || /[@=\\]|:\/\/|%[\da-f]{2}|\/(?:users|home)\/|(?:api[._ -]?key|secret|token|password|cookie|authorization|session|sid|密[码钥]|口令|令牌)\s*:\s*\S/iu.test(check) ||
+          /(?:^|[^a-z0-9])(?:sk-|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|bearer\s+)[\w.-]{6,}|(?:^|\D)1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?:\D|$)/iu.test(check))
+        return fallback;
+      return text;
+    }
+
+    // DSH records slash commands. Send a different comparison value each
+    // time instead of copying a provider's custom effort ID into the event.
+    async function restoreReference(old) {
+      const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      const salt = hex(window.crypto.getRandomValues(new Uint8Array(12)));
+      const input = new TextEncoder().encode(salt + '\0' + old);
+      const digest = await window.crypto.subtle.digest('SHA-256', input);
+      return salt + '.' + hex(new Uint8Array(digest));
     }
 
     function isRouteId(value) {
@@ -2041,8 +2089,19 @@ window.__ModuleLoader__.load({
                       // catalog diagnostics, model names or a copy of the selection.
                       const old = getSnapshot().current?.reasoningEffort;
                       if (old !== undefined && (old.length > 100 || !old.trim() ||
-                          /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(old))) return undefined;
-                      command += ' --restore=' + encodeURIComponent(old ?? '');
+                          /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u.test(old))) return undefined;
+                      if (old === undefined || caption.has(old)) {
+                        command += ' --restore=' + (old ?? '');
+                      } else {
+                        command += ' --restore-ref=' + await restoreReference(old);
+                        // Web Crypto is asynchronous. Re-check the exact original choice
+                        // and the offered maximum before making any native change.
+                        const state = getSnapshot();
+                        const current = getModel(state, mode);
+                        if (!valid() || previous !== mode || current?.provider !== before.provider ||
+                            current.model !== before.model || current.maximum !== before.maximum ||
+                            state.current?.reasoningEffort !== old || !current.entries.has(persistent)) return undefined;
+                      }
                       const result = await directory.select(selection);
                       if (!result?.ok) return result;
                       if (!await waitForEffort(before, before.maximum, valid)) return undefined;
