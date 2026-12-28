@@ -46,7 +46,13 @@ window.__ModuleLoader__.load({
     // Keep an explicit status/budget answer available on the existing model
     // button while it is the last result. Never replay an old notification.
     function lastQuery(chat) {
-      const node = chat.legacy?.nodes?.at(-1);
+      // 0.4 publishes ordered node keys and a keyed reader instead of legacy.
+      // Resolve only the last command, never scan the loaded conversation.
+      let node = chat.legacy?.nodes?.at(-1);
+      if (!chat.legacy && chat.order?.length) {
+        const last = chat.nodes?.get?.(chat.order.at(-1));
+        if (last?.kind === 'command') node = last.data;
+      }
       if (node?.kind !== 'command' || node.name !== 'persistent' || node.outcome?.kind !== 'success') return;
       const action = node.args?.trim().split(/\s+/, 1)[0];
       if (action === 'status' || action === 'budget') return node.outcome.text;
@@ -99,7 +105,7 @@ window.__ModuleLoader__.load({
     function resting(chat) {
       const turn = chat.timeline?.turnOrder?.at(-1);
       const calls = chat.legacy?.runningCalls;
-      if (!Number.isInteger(turn) || !Array.isArray(calls)) return false;
+      if (!Number.isInteger(turn)) return false;
       function isWait(call, depth) {
         if (!call || call.turn !== turn || call.kind || call.phase !== 'start') return false;
         if (call.name !== 'persistent_check') {
@@ -111,7 +117,17 @@ window.__ModuleLoader__.load({
           return args?.action === 'wait' && Number.isInteger(args.seconds) && args.seconds > 0 && args.seconds <= 43200;
         } catch { return false; }
       }
-      return calls.some(item => isWait(item, 0));
+      if (Array.isArray(calls)) return calls.some(item => isWait(item, 0));
+      // 0.4 keeps running and settled calls together, keyed by their step.
+      const step = chat.timeline.turns?.get?.(turn)?.steps?.at(-1);
+      if (step?.status !== 'open' || !Number.isInteger(step.step)) return false;
+      const keys = chat.locations?.getStep?.(turn, step.step);
+      return Array.isArray(keys) && keys.some(key => {
+        const node = chat.nodes?.get?.(key);
+        if (node?.kind !== 'tool-call') return false;
+        const root = node.data?.root;
+        return root?.step === step.step && isWait(root, 0);
+      });
     }
 
     function elapsedLabel(seconds) {
@@ -962,11 +978,10 @@ window.__ModuleLoader__.load({
       };
     }
 
-    function TeamSwitch({ enabled, disabled, needsDisableConfirmation, teamActions, reportFailure, close }) {
+    function TeamSwitch({ enabled, disabled, needsDisableConfirmation, teamActions, reportFailure, close, setPending }) {
       const tooltipId = useId();
       const anchorName = anchorNameFor(tooltipId);
       const saving = useRef(false);
-      const [pending, setPending] = useState(false);
       async function toggle(event) {
         if (!isTrusted(event) || disabled || saving.current) return;
         try {
@@ -987,15 +1002,15 @@ window.__ModuleLoader__.load({
         } catch {
           reportFailure('无法操作智能体团队，请重试或切回原生样式。');
         } finally {
+          if (saving.current) setPending(false);
           saving.current = false;
-          setPending(false);
         }
       }
       return h('span', { className: 'dsh-hk-team dsh-hk-tip-anchor', style: { anchorName } },
         h('button', {
           type: 'button', role: 'switch', className: 'dsh-hk-bolt', 'data-dsh-hk-team': '',
           'aria-label': '智能体团队', 'aria-checked': enabled, 'aria-describedby': tooltipId,
-          disabled: disabled || pending, onClick: toggle,
+          disabled, onClick: toggle,
         }, h('svg', { viewBox: '0 0 20 20', 'aria-hidden': true },
           h('path', { d: 'M11.8 1.8 4.2 11h4.5l-.6 7.2 7.7-9.7h-4.5z' }),
         )),
@@ -1693,7 +1708,9 @@ window.__ModuleLoader__.load({
       const team = typeof teamEnabled === 'boolean'
         ? h(TeamSwitch, {
           enabled: teamEnabled, disabled: locked || needsDisableConfirmation === undefined,
-          needsDisableConfirmation,
+          // 0.4 publishes the session toggle before its default-setting write
+          // finishes. Share the existing host write lock until both settle.
+          needsDisableConfirmation, setPending: setSaving,
           teamActions: () => canWrite() ? props.teamActions() : undefined,
           reportFailure, close,
         }) : null;
@@ -2017,7 +2034,15 @@ window.__ModuleLoader__.load({
                     if (selection && (!before || before.model !== selection.model || before.provider !== selection.provider ||
                         !before.entries.has(selection.reasoningEffort) || (enabled &&
                           (selection.reasoningEffort !== before.maximum || !before.entries.has(persistent))))) return undefined;
+                    let command = enabled ? '/persistent on' : selection ? '/persistent off --select' : '/persistent off';
                     if (enabled && before.nativeEffort !== before.maximum) {
+                      // Capture the explicit native effort before selecting Max. An empty
+                      // value preserves an implicit default. Never include route labels,
+                      // catalog diagnostics, model names or a copy of the selection.
+                      const old = getSnapshot().current?.reasoningEffort;
+                      if (old !== undefined && (old.length > 100 || !old.trim() ||
+                          /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(old))) return undefined;
+                      command += ' --restore=' + encodeURIComponent(old ?? '');
                       const result = await directory.select(selection);
                       if (!result?.ok) return result;
                       if (!await waitForEffort(before, before.maximum, valid)) return undefined;
@@ -2027,7 +2052,7 @@ window.__ModuleLoader__.load({
                     }
                     if (!valid() || previous !== mode) return undefined;
                     try {
-                      const result = await commands.execute(sessionId, enabled ? '/persistent on' : '/persistent off', []);
+                      const result = await commands.execute(sessionId, command, []);
                       if (!result?.ok || result.value?.result?.kind !== 'success') return undefined;
                     } finally {
                       await refresh();
