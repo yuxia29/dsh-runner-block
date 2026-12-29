@@ -1,8 +1,13 @@
-# DSH 推理滑块 1.7.1
+# DSH 推理滑块 1.7.2
 
 适配 [DeepSeek Harness Desktop 0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1)。在标准模式的主会话中，把推理滑块拖到 **∞**，按住约 1 秒，等变色完成后松手，即可开启持续模式。
 
-1.7.1 加强了用户隐私和暂停、审核保护。滑块外观、光带动画和拖动方式保持不变。默认预算仍为 24 小时，满 12 小时后按需续期。
+## 1.7.2 的智能体团队图标
+
+- **关闭时**，滑块浮层左上角显示灰色镂空的双机器人。底部模型名前不留图标或空位。
+- **开启时**，左上角的实心图标跟随档位文字配色。拖到 ∞ 并按住时，它和「持续」二字同步变色。底部模型名前的实心图标固定为黑色，点击它会打开或收起滑块。
+- 团队开关仍在浮层左上角。两处图标都以 DSH 报告的团队状态为准，切换推理档位或持续模式不会更改团队设置。在用过模型的会话中关闭团队时，仍由 DSH 处理确认。
+- 本次只改团队图标的显示。滑块操作、光带动画、审批和持续模式保持原样。默认预算仍为 24 小时，满 12 小时后按需续期。
 
 ## 1.7.1 的安全与隐私更新
 
@@ -103,7 +108,7 @@
 
 默认切换模型、提供商或原生档位会关闭持续模式。可选的插件配置 `persistent_models` 为数组，每项指定 `provider`、`model`、`budget_seconds`，可选 `refresh_interval_seconds`、`reasoning_effort`、`reminder_interval_seconds`、`after_user_or_tool_output`、`instructions` 和包含 `{{ deadline }}` 的 `deadline_template`。独立模型配置未指定续期间隔时为固定预算。只有同一提供商下两个模型均明确配置且原生档位匹配时才保留持续模式。切入固定预算时从本轮原始起点计算。随包不修改任何正式配置。
 
-在 DSH 插件管理中选择 `dsh-huakuai-1.7.1.tgz` 或包含 `package.json` 的插件目录。手动升级前请备份原目录。从 1.7.0 升级需更新 `index.js`、`client.js` 与 `package.json`。更早版本请使用完整安装包。保存工作后完全退出并重新打开 DSH。回退时请使用与宿主版本兼容的备份。安装包不含第三方运行依赖或安装脚本。
+在 DSH 插件管理中选择 `dsh-huakuai-1.7.2.tgz` 或包含 `package.json` 的插件目录。手动升级前请备份原目录。从 1.7.1 手动升级只需更新 `client.js` 和 `package.json`。更早版本请使用完整安装包。保存工作后完全退出并重新打开 DSH。回退时请使用与宿主版本兼容的备份。安装包不含第三方运行依赖或安装脚本。
 
 本版使用 0.4.0-rc.1 的隔离 Web 宿主和离线模拟模型测试。保留 0.3.0-rc.5、0.3.0-rc.4、0.3.0-rc.3、0.3.0-rc.2、0.3.0-rc.1 和 0.2.2-rc.5 的兼容声明，未逐版重测。插件保留 DSH 原生 [`/goal`](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/goal/command-goal/README.zh.md) 命令的独立行为。
 
@@ -118,5 +123,7 @@
 对话显示使用 DSH 的[聊天节点](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/packages/client/ui-chat/src/client/contract/snapshot.ts)、[会话视图和输入区](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/client/ui-conversation/README.zh.md)及[插槽接口](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/client/ui-slots/README.zh.md)。
 
 宿主接口参见 DSH 的[回合生命周期](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/packages/core/agent/src/runtime-types.ts)、[系统提示](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/packages/core/system-prompt/README.md)和[工具注册表](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/packages/core/tools/README.md)。
+
+双机器人图标参考 DSH 0.4.0-rc.1 的[原生团队按钮图标](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/packages/client/ui-agent-team/src/client/TeamModelIcon.tsx#L11-L13)和 [agents-outline 轮廓](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/packages/client/ui-primitives/src/client/icons/artwork.ts#L152)。仅在 `client.js` 中适配镂空轮廓并绘制实心版本，未引入新的运行依赖。原图标采用 [DeepSeek MIT 许可证](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/LICENSE)，版权声明已随包保留。
 
 沿用原项目 [MIT 许可证](LICENSE)。既有界面和清单参考 [DSH-Codex-reasoning-effort-slider](https://github.com/bakabaicai/DSH-Codex-reasoning-effort-slider/tree/f5315b56834db430dd5d879938f95b2792035594)，原展开箭头来自 [DeepSeek Harness 原生图标](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/client/ui-primitives/src/icons/artwork.ts#L34-L38)。

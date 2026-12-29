@@ -238,13 +238,12 @@ window.__ModuleLoader__.load({
         --hk-focus:var(--dsw-focus-ring-color,#5382df);
         --hk-max-text:#8848ec;
         --hk-persist:#572b9f;
-        --hk-bolt:#066bcc;
         box-sizing:border-box;
         min-width:0;
         color:var(--hk-fg);
         font:inherit;
       }
-      [data-ds-dark-theme] .dsh-hk {--hk-max-text:#c6a3ff;--hk-persist:#c7a5ff;--hk-bolt:#6daeff}
+      [data-ds-dark-theme] .dsh-hk {--hk-max-text:#c6a3ff;--hk-persist:#c7a5ff}
       .dsh-hk * {box-sizing:border-box}
       .dsh-hk,.dsh-hk *,.dsh-hk *::before,.dsh-hk *::after {corner-shape:round}
       .dsh-hk-seat {position:relative;min-width:0}
@@ -337,6 +336,10 @@ window.__ModuleLoader__.load({
         pointer-events:none;
       }
       .dsh-hk-trigger[aria-expanded=true] {background:var(--dsw-alias-interactive-bg-hover,#869ac426)}
+      .dsh-hk-trigger > .dsh-hk-team-icon {width:16px;height:16px;color:#000}
+      [data-ds-dark-theme] .dsh-hk-trigger > .dsh-hk-team-icon {
+        filter:drop-shadow(0 0 .6px #fff) drop-shadow(0 0 .35px #fff);
+      }
       .dsh-hk-trigger-name {
         display:var(--dsh-composer-model-text-display,inline);
         overflow:hidden;
@@ -456,6 +459,7 @@ window.__ModuleLoader__.load({
         outline-offset:1px;
       }
       .dsh-hk-head {
+        --hk-level:var(--hk-fg);
         display:grid;
         grid-template-columns:28px minmax(0,1fr) 28px;
         align-items:start;
@@ -463,6 +467,7 @@ window.__ModuleLoader__.load({
         min-height:30px;
       }
       .dsh-hk-value {
+        color:var(--hk-level);
         display:block;
         background-position:100% 50%;
         font-size:19px;
@@ -470,31 +475,33 @@ window.__ModuleLoader__.load({
         font-weight:650;
       }
       .dsh-hk-meta {grid-area:1/2;min-width:0;text-align:center}
-      .dsh-hk-head:is([data-effort="low"],[data-effort="high"]) .dsh-hk-value {color:#2563c5}
-      [data-ds-dark-theme] .dsh-hk-head:is([data-effort="low"],[data-effort="high"]) .dsh-hk-value {color:#87a8ff}
-      .dsh-hk-head[data-effort="max"] .dsh-hk-value {color:var(--hk-max-text)}
+      .dsh-hk-head:is([data-effort="low"],[data-effort="high"]) {--hk-level:#2563c5}
+      [data-ds-dark-theme] .dsh-hk-head:is([data-effort="low"],[data-effort="high"]) {--hk-level:#87a8ff}
+      .dsh-hk-head[data-effort="max"] {--hk-level:var(--hk-max-text)}
+      .dsh-hk-head[data-effort="persistent"] {--hk-level:var(--hk-persist);--hk-uncharged:#97939d;--hk-sweep:.38s ease-in-out}
       .dsh-hk-head[data-effort="persistent"] .dsh-hk-value {
         width:fit-content;margin-inline:auto;font-size:17px;font-weight:550;
-        background:linear-gradient(90deg,var(--hk-persist) 45%,#97939d 55%) 0 50% / 225% 100%;
+        background:linear-gradient(90deg,var(--hk-level) 45%,var(--hk-uncharged) 55%) 0 50% / 225% 100%;
         background-clip:text;color:transparent;
-        transition:background-position .38s ease-in-out;
+        transition:background-position var(--hk-sweep);
+      }
+      .dsh-hk-head[data-holding] {
+        --hk-uncharged:#99979f;
+        --hk-remaining:calc((1 - var(--hk-charge,0)) * 100%);
       }
       .dsh-hk-head[data-holding] .dsh-hk-value {
-        background-image:linear-gradient(90deg,var(--hk-persist) 49%,#99979f 51%);
+        background-image:linear-gradient(90deg,var(--hk-level) 49%,var(--hk-uncharged) 51%);
         background-size:205% 100%;
-        background-position:calc((1 - var(--hk-charge,0)) * 100%) 50%;
+        background-position:var(--hk-remaining) 50%;
         transition:none;
       }
-      .dsh-hk-head[data-ready] .dsh-hk-value {transition:none}
+      .dsh-hk-head[data-ready] :is(.dsh-hk-value,.dsh-hk-team-rest) {transition:none}
       .dsh-hk-popup[data-continuous] {border-radius:19px;padding:14px 15px 11px}
       .dsh-hk-popup[data-continuous] .dsh-hk-team {margin-left:-7px;margin-top:-3px}
       .dsh-hk-popup[data-continuous] .dsh-hk-native {margin-right:-5px;margin-top:-3px}
       .dsh-hk-popup[data-continuous] .dsh-hk-model-name {font-size:13px;line-height:18px}
       .dsh-hk-popup[data-continuous] .dsh-hk-native-icon {width:19px;height:19px;stroke-width:1.15}
-      .dsh-hk-popup[data-continuous] .dsh-hk-bolt[aria-checked=true] {color:var(--hk-bolt);transition:color .18s}
-      .dsh-hk-popup[data-continuous] [data-effort="max"] .dsh-hk-bolt[aria-checked=true] {color:var(--hk-max-text)}
-      .dsh-hk-popup[data-continuous] [data-effort="persistent"] .dsh-hk-bolt[aria-checked=true] {color:var(--hk-persist)}
-      .dsh-hk-popup[data-continuous] .dsh-hk-bolt svg {width:18px;height:18px}
+      .dsh-hk-popup[data-continuous] .dsh-hk-team-toggle .dsh-hk-team-icon {width:20px;height:20px}
       .dsh-hk-max-notice {
         --hk-notice-blue:#2549cc;
         --hk-notice-purple:#7342d7;
@@ -526,7 +533,7 @@ window.__ModuleLoader__.load({
       .dsh-hk-tip-anchor {position:relative;display:inline-flex}
       .dsh-hk-head>.dsh-hk-team {grid-area:1/1;justify-self:start}
       .dsh-hk-head>.dsh-hk-native {grid-area:1/3;justify-self:end}
-      .dsh-hk button.dsh-hk-bolt {
+      .dsh-hk button.dsh-hk-team-toggle {
         display:grid;
         width:28px;
         height:28px;
@@ -535,14 +542,20 @@ window.__ModuleLoader__.load({
         padding:0;
         color:var(--hk-muted);
       }
-      .dsh-hk button.dsh-hk-bolt[aria-checked=true] {
-        color:var(--hk-max-text);
+      .dsh-hk button.dsh-hk-team-toggle[aria-checked=true] {
+        color:var(--hk-level);
       }
-      .dsh-hk button.dsh-hk-bolt:hover:not(:disabled),.dsh-hk button.dsh-hk-bolt:focus-visible {
+      .dsh-hk button.dsh-hk-team-toggle:hover:not(:disabled),.dsh-hk button.dsh-hk-team-toggle:focus-visible {
         background:var(--dsw-alias-interactive-bg-hover,#869ac426);
       }
-      .dsh-hk-bolt svg {width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linejoin:round}
-      .dsh-hk-bolt[aria-checked=true] svg {fill:currentColor}
+      .dsh-hk-team-icon {display:block;flex:none;width:18px;height:18px;pointer-events:none}
+      .dsh-hk-team-rest {fill:transparent;clip-path:inset(0)}
+      .dsh-hk-head[data-effort="persistent"] .dsh-hk-team-rest {
+        fill:var(--hk-uncharged);clip-path:inset(0 0 0 100%);transition:clip-path var(--hk-sweep);
+      }
+      .dsh-hk-head[data-holding] .dsh-hk-team-rest {
+        clip-path:inset(0 0 0 calc(100% - var(--hk-remaining)));transition:none;
+      }
       .dsh-hk-tip {
         --hk-tip-width:96px;
         display:none;
@@ -895,7 +908,7 @@ window.__ModuleLoader__.load({
       }
       @media (prefers-reduced-motion:reduce) {
         .dsh-hk-star,.dsh-hk-burst,.dsh-hk-fill [data-layer]::after {display:none;animation:none!important}
-        .dsh-hk-rail,.dsh-hk-tick,.dsh-hk-thumb,.dsh-hk-infinity path,.dsh-hk-bolt,.dsh-hk-value {transition:none!important}
+        .dsh-hk-rail,.dsh-hk-tick,.dsh-hk-thumb,.dsh-hk-infinity path,.dsh-hk-team-rest,.dsh-hk-value {transition:none!important}
         .dsh-hk .dsh-hk-max-notice,.dsh-hk .dsh-hk-glass,
         .dsh-hk .dsh-hk-stars,.dsh-hk .dsh-hk-trigger-effort,
         .dsh-hk .dsh-hk-fill [data-layer]::before {animation:none!important}
@@ -908,6 +921,8 @@ window.__ModuleLoader__.load({
         .dsh-hk .dsh-hk-glass {fill:Canvas;stroke:CanvasText;filter:none;forced-color-adjust:none}
         .dsh-hk-rail:has(.dsh-hk-range:focus-visible) .dsh-hk-glass {stroke:Highlight;stroke-width:2}
         .dsh-hk-head[data-effort="persistent"] .dsh-hk-value {background:none;color:CanvasText}
+        .dsh-hk .dsh-hk-trigger > .dsh-hk-team-icon {color:ButtonText;filter:none}
+        .dsh-hk-team-rest {display:none}
         .dsh-hk-tick {background:CanvasText;forced-color-adjust:none}
         .dsh-hk-max-notice {color:CanvasText;background:none}
       }
@@ -1026,6 +1041,36 @@ window.__ModuleLoader__.load({
       };
     }
 
+    // DSH 0.4.0-rc.1, ui-primitives/src/client/icons/artwork.ts, agents-outline
+    // (MIT, DeepSeek). The filled variant keeps the eyes and gap transparent.
+    const teamSilhouette = [
+      'M5.75 2.85V1.8a.65.65 0 0 1 1.3 0v1.05H8.4a2.35 2.35 0 0 1 2.35 2.35v1.7A2.35 2.35 0 0 1 8.4 9.25h-4A2.35 2.35 0 0 1 2.05 6.9V5.2A2.35 2.35 0 0 1 4.4 2.85Z',
+      'M4.1 6.05a.82.82 0 1 0 1.64 0 .82.82 0 1 0-1.64 0Z M7.06 6.05a.82.82 0 1 0 1.64 0 .82.82 0 1 0-1.64 0Z',
+      'M1.55 13.65c.11-2.28 2.04-3.38 4.85-3.38s4.74 1.1 4.85 3.38q.03.7-.71.7H2.26q-.74 0-.71-.7Z',
+      'M11.74 3.98h.47c1.13 0 1.8.72 1.8 1.82v1.63c0 1.1-.67 1.82-1.8 1.82h-.67q.47-.85.47-2.1V5.34q0-.77-.27-1.36Z',
+      'M11.56 10.58c1.8.3 2.83 1.42 2.89 3.07q.03.7-.69.7H12.4q.17-2.19-1.11-3.4-.29-.43.27-.37Z',
+    ].join(' ');
+
+    function TeamIcon({ filled, inPanel = false }) {
+      const icon = {
+        className: 'dsh-hk-team-icon', 'data-dsh-hk-team-icon': filled ? 'filled' : 'outline',
+        viewBox: '0 0 16 16', 'aria-hidden': true, focusable: false,
+      };
+      if (filled) return h('svg', { ...icon, fill: 'currentColor', fillRule: 'evenodd' },
+        h('path', { d: teamSilhouette }),
+        inPanel && h('path', { className: 'dsh-hk-team-rest', d: teamSilhouette }),
+      );
+      return h('svg', {
+        ...icon, fill: 'none', stroke: 'currentColor', strokeWidth: 1.12, strokeLinecap: 'round', strokeLinejoin: 'round',
+      },
+        h('rect', { x: 2.6, y: 3.35, width: 7.6, height: 5.4, rx: 1.8 }),
+        h('path', { d: 'M6.4 3.35v-1.5M2.15 13.85c0-2.4 1.85-3.4 4.25-3.4s4.25 1 4.25 3.4' }),
+        h('path', { d: 'M11.95 4.45h.2q1.25 0 1.25 1.25v1.8q0 1.25-1.25 1.25h-.2M11.9 10.95q1.88.58 1.95 2.9' }),
+        h('circle', { cx: 5.05, cy: 6.05, r: .68, stroke: 'none', fill: 'currentColor' }),
+        h('circle', { cx: 7.75, cy: 6.05, r: .68, stroke: 'none', fill: 'currentColor' }),
+      );
+    }
+
     function TeamSwitch({ enabled, disabled, needsDisableConfirmation, teamActions, reportFailure, close, setPending }) {
       const tooltipId = useId();
       const anchorName = anchorNameFor(tooltipId);
@@ -1056,12 +1101,10 @@ window.__ModuleLoader__.load({
       }
       return h('span', { className: 'dsh-hk-team dsh-hk-tip-anchor', style: { anchorName } },
         h('button', {
-          type: 'button', role: 'switch', className: 'dsh-hk-bolt', 'data-dsh-hk-team': '',
+          type: 'button', role: 'switch', className: 'dsh-hk-team-toggle', 'data-dsh-hk-team': '',
           'aria-label': '智能体团队', 'aria-checked': enabled, 'aria-describedby': tooltipId,
           disabled, onClick: toggle,
-        }, h('svg', { viewBox: '0 0 20 20', 'aria-hidden': true },
-          h('path', { d: 'M11.8 1.8 4.2 11h4.5l-.6 7.2 7.7-9.7h-4.5z' }),
-        )),
+        }, h(TeamIcon, { filled: enabled, inPanel: true })),
         h('span', { className: 'dsh-hk-tip', id: tooltipId, role: 'tooltip', style: { positionAnchor: anchorName } },
           h('strong', null, '智能体团队'), h('small', null, enabled ? '开启' : '关闭'),
         ),
@@ -1275,11 +1318,11 @@ window.__ModuleLoader__.load({
         rail.current?.style.setProperty(progressProperty, position);
       }, [dragging, position]);
 
-      // The two painted indicators and the release gate share a single clock.
+      // The heading, active team icon and infinity mark share the release clock.
       // Only this gesture can finish its hold. No frame callback runs at rest.
       useLayoutEffect(() => {
         if (!hold) return;
-        const title = heading.current;
+        const head = heading.current;
         const ink = rail.current?.querySelector('.dsh-hk-infinity path:last-child');
         let first, frame;
         function paint(now) {
@@ -1287,7 +1330,7 @@ window.__ModuleLoader__.load({
           if (active?.hold !== hold || document.visibilityState === 'hidden') return;
           first ??= now;
           const charge = Math.min(1, (now - first) / holdMs);
-          title.style.setProperty('--hk-charge', charge);
+          head.style.setProperty('--hk-charge', charge);
           ink?.style.setProperty('--hk-charge', charge);
           if (charge < 1) {
             frame = requestAnimationFrame(paint);
@@ -1300,7 +1343,7 @@ window.__ModuleLoader__.load({
         frame = requestAnimationFrame(paint);
         return () => {
           cancelAnimationFrame(frame);
-          title.style.removeProperty('--hk-charge');
+          head.style.removeProperty('--hk-charge');
           ink?.style.removeProperty('--hk-charge');
         };
       }, [hold]);
@@ -1517,11 +1560,11 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', null,
-        h('div', { className: 'dsh-hk-head', 'data-effort': hold ? 'persistent' : effortAttr,
+        h('div', { ref: heading, className: 'dsh-hk-head', 'data-effort': hold ? 'persistent' : effortAttr,
           'data-holding': hold ? '' : undefined, 'data-ready': ready ? '' : undefined },
           team,
           h('div', { className: 'dsh-hk-meta' },
-            h('strong', { ref: heading, className: 'dsh-hk-value', 'aria-hidden': true }, hold ? '持续' : name),
+            h('strong', { className: 'dsh-hk-value', 'aria-hidden': true }, hold ? '持续' : name),
             h('button', {
               type: 'button', className: 'dsh-hk-model-name', 'data-dsh-hk-model': '',
               title: modelName, 'aria-label': `切换模型，当前 ${modelName}`, onClick: showModels,
@@ -1836,10 +1879,11 @@ window.__ModuleLoader__.load({
             h(NativeStyleButton, { onClick: showNative }),
           );
 
-      function triggerContents(effortLabel) {
+      function triggerContents(effortLabel, showTeam = false) {
         const continuous = mode && effortLabel === '持续';
         return [
-          !continuous && h('span', { key: 'compact', className: 'dsh-hk-compact', 'aria-hidden': true }, '◈'),
+          showTeam ? h(TeamIcon, { key: 'team', filled: true })
+            : !continuous && h('span', { key: 'compact', className: 'dsh-hk-compact', 'aria-hidden': true }, '◈'),
           h('span', { key: 'model', className: 'dsh-hk-trigger-name' }, modelName),
           (model || continuous) && h('span', { key: 'effort', className: 'dsh-hk-trigger-effort' }, effortLabel),
           !continuous && h(Mark, { key: 'chevron' }),
@@ -1853,10 +1897,11 @@ window.__ModuleLoader__.load({
           'data-persistent': mode ? '' : undefined, title: queryResult || (mode ? modeHint : undefined),
           'aria-haspopup': 'dialog', 'aria-expanded': open, 'aria-controls': open ? dialogId : undefined,
           'aria-label': triggerLabel ? `${modelName} ${triggerLabel}` : modelName,
+          'aria-description': teamEnabled === true ? '智能体团队已开启' : undefined,
           disabled: props.locked && !open,
           onClick: launch,
           onKeyDown: event => { if (isTrusted(event) && event.key === 'Escape' && open) { event.stopPropagation(); close(); } },
-        }, ...triggerContents(triggerLabel)),
+        }, ...triggerContents(triggerLabel, teamEnabled === true)),
         // Match the button's Off geometry without changing its visible caption or its hit target.
         h('span', {
           className: 'dsh-hk-trigger dsh-hk-off-anchor', 'aria-hidden': true, style: { anchorName },
