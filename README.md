@@ -1,6 +1,10 @@
-# DSH 推理滑块 1.7.2
+# DSH 推理滑块 1.7.3
 
-适配 [DeepSeek Harness Desktop 0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1)。在标准模式的主会话中，把推理滑块拖到 **∞**，按住约 1 秒，等变色完成后松手，即可开启持续模式。
+适配 [DeepSeek Harness Desktop 0.4.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.2)。在标准模式的主会话中，把推理滑块拖到 **∞**，按住约 1 秒，等变色完成后松手，即可开启持续模式。
+
+## 1.7.3 兼容性更新
+
+新增对 DSH 0.4.0-rc.2 的支持。与 1.7.2 相比，运行文件只更新了 `package.json` 中的插件版本和 `engines.dsh` 兼容列表。持续模式、审批、团队开关、滑块操作和动画均保持原样。
 
 ## 1.7.2 的智能体团队图标
 
@@ -108,9 +112,9 @@
 
 默认切换模型、提供商或原生档位会关闭持续模式。可选的插件配置 `persistent_models` 为数组，每项指定 `provider`、`model`、`budget_seconds`，可选 `refresh_interval_seconds`、`reasoning_effort`、`reminder_interval_seconds`、`after_user_or_tool_output`、`instructions` 和包含 `{{ deadline }}` 的 `deadline_template`。独立模型配置未指定续期间隔时为固定预算。只有同一提供商下两个模型均明确配置且原生档位匹配时才保留持续模式。切入固定预算时从本轮原始起点计算。随包不修改任何正式配置。
 
-在 DSH 插件管理中选择 `dsh-huakuai-1.7.2.tgz` 或包含 `package.json` 的插件目录。手动升级前请备份原目录。从 1.7.1 手动升级只需更新 `client.js` 和 `package.json`。更早版本请使用完整安装包。保存工作后完全退出并重新打开 DSH。回退时请使用与宿主版本兼容的备份。安装包不含第三方运行依赖或安装脚本。
+在 DSH 插件管理中选择 `dsh-huakuai-1.7.3.tgz` 或包含 `package.json` 的插件目录。手动升级前请备份原目录。从 1.7.2 手动升级只需更新 `package.json`。更早版本请使用完整安装包。保存工作后完全退出并重新打开 DSH。回退时请使用与宿主版本兼容的备份。安装包不含第三方运行依赖或安装脚本。
 
-本版使用 0.4.0-rc.1 的隔离 Web 宿主和离线模拟模型测试。保留 0.3.0-rc.5、0.3.0-rc.4、0.3.0-rc.3、0.3.0-rc.2、0.3.0-rc.1 和 0.2.2-rc.5 的兼容声明，未逐版重测。插件保留 DSH 原生 [`/goal`](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/goal/command-goal/README.zh.md) 命令的独立行为。
+本版使用 0.4.0-rc.2 的隔离 Web 宿主和离线模拟模型测试。保留 0.4.0-rc.1、0.3.0-rc.5、0.3.0-rc.4、0.3.0-rc.3、0.3.0-rc.2、0.3.0-rc.1 和 0.2.2-rc.5 的兼容声明，未逐版重测。插件保留 DSH 原生 [`/goal`](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/goal/command-goal/README.zh.md) 命令的独立行为。
 
 ## 实现依据与许可
 
